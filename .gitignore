@@ -51,3 +51,4 @@ Thumbs.db
 # Temporary files from testing
 asan-output.log
 asan-out.txt
+.claude/settings.local.json
