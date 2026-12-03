@@ -47,7 +47,7 @@ Also, in an Administrator PowerShell, run:
 
 Install the Xcode Command Line Tools, and then
 
-    brew install clang-format
+    brew install bear clang-format
 
 ### On Ubuntu/Debian
 
