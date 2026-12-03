@@ -14,7 +14,11 @@ Fixed for any bug fixes.
 Security in case of vulnerabilities.
 -->
 
-## [Unreleased]
+## [Unreleased (minor)]
+
+### Changed
+
+- **macOS: volumes not mounted from a disk device now report `status: "healthy"`.** `getVolumeMetadata()` and `getAllVolumeMetadata()` reported `status: "partial"` for every volume whose `mountFrom` is not a `/dev/disk…` device, such as `devfs` at `/dev`, autofs maps (`map auto_home`), and FSKit mounts like Xcode's CoreDevice `devicefs`, while `getVolumeMountPoints()` reported the same volumes `healthy`. DiskArbitration has no record of such a volume, so there is nothing more to read; their `uuid` and `label` stay `null`.
 
 ## [2.7.0] - 2026-12-03
 
@@ -24,7 +28,6 @@ Security in case of vulnerabilities.
 
 ### Changed
 
-- **macOS: volumes not mounted from a disk device now report `status: "healthy"`.** `getVolumeMetadata()` and `getAllVolumeMetadata()` reported `status: "partial"` for every volume whose `mountFrom` is not a `/dev/disk…` device, such as `devfs` at `/dev`, autofs maps (`map auto_home`), and FSKit mounts like Xcode's CoreDevice `devicefs`, while `getVolumeMountPoints()` reported the same volumes `healthy`. DiskArbitration has no record of such a volume, so there is nothing more to read; their `uuid` and `label` stay `null`.
 - **Windows: volumes mounted at an empty NTFS folder are now listed and resolved.** A volume with no drive letter (Disk Management's "Mount in the following empty NTFS folder") was missing from `getVolumeMountPoints()`, so `getMountPointForPath()` threw "No mount point found" for paths inside it and `getVolumeMetadata()` on the folder threw "GetVolumeInformation failed". Folder mount points are now listed without a trailing backslash (`C:\Volumes\Photos`), `watchVolumeMountPoints()` reports their additions and removals, and their metadata reports the mounted volume's own `fstype`, `uuid`, and size. The system-volume check now compares the whole mount point rather than its drive letter, so a folder mount on `C:` is no longer classed as the system volume.
 - **Windows: paths that resolve to UNC form now resolve to their share or mapped drive.** Node's `realpath()` reports a path on a mapped drive as UNC (`Z:\a` → `\\nas\photos\a`), so these paths matched volumes by serial number alone: `\\localhost\c$\Windows` resolved to `C:\` with `remote: false`, a NAS share mapped to no drive letter threw "No mount point found", and a path on a drive mapped to `\\localhost\P$` resolved to `P:\`. `getMountPointForPath()` and `getVolumeMetadataForPath()` now return the input's drive letter when it maps to a share containing the path, and the `\\server\share\` root otherwise, with `remote: true`. A custom `mountPoints` option is not consulted for these paths.
 
