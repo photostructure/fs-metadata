@@ -207,8 +207,10 @@ describePlatformStable("win32")("Windows Native Code Fixes", () => {
       }
 
       // Should complete within reasonable time (not deadlock)
+      // unref(): the race settles long before this fires, and a referenced
+      // timer kept the Jest worker alive for 30 s after the suite finished.
       const timeoutPromise = new Promise((_, reject) =>
-        setTimeout(() => reject(new Error("Deadlock detected")), 30000),
+        setTimeout(() => reject(new Error("Deadlock detected")), 30000).unref(),
       );
 
       await expect(
