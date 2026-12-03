@@ -32,13 +32,19 @@ failure.
       dots is rejected (20-12, 20-13)
 - [x] Elevated run: left to GitHub's Windows runners, which run elevated;
       not run on swift
-- [x] CI fix: `readAcl()` drops PSModulePath, because under pwsh 7 (CI's
-      default Windows shell) the Windows PowerShell 5.1 child could not load
-      Get-Acl and the tests that read ACLs failed on every Windows job
+- [x] CI fix: `readAcl()` runs Windows PowerShell 5.1 with module autoloading
+      off and imports 5.1's Security module from `$PSHOME`. Autoloading
+      Get-Acl searched PSModulePath, which under pwsh 7 (CI's Windows shell)
+      found a Security module 5.1 cannot load, and without PSModulePath took
+      about 22 s per call on windows-11-arm. Owners and ACEs are compared in
+      their SDDL spelling: the runners run as the built-in Administrator,
+      which SDDL spells `LA`
 
 Status: COMPLETE. Landed on `main` as `feat(owner_only.cpp): add native
-owner-only ACLs for Windows files and directories` and `test(owner_only.test.ts):
-drop PSModulePath when reading ACLs with Windows PowerShell`.
+owner-only ACLs for Windows files and directories`, `test(owner_only.test.ts):
+drop PSModulePath when reading ACLs with Windows PowerShell`, and
+`test(owner_only.test.ts): read ACLs with module autoloading off and compare
+SDDL-spelled SIDs`.
 
 ## Decisions
 

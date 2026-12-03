@@ -15,30 +15,38 @@ import { isWindows } from "./platform";
 import { tmpDirNotHidden } from "./test-utils/platform";
 
 /**
+ * Runs `command` in Windows PowerShell 5.1 with `env` added to the
+ * environment, so values never become PowerShell source text.
+ */
+function windowsPowerShell(command: string, env: Record<string, string>) {
+  return execFileSync(
+    system32("WindowsPowerShell", "v1.0", "powershell.exe"),
+    ["-NoLogo", "-NoProfile", "-NonInteractive", "-Command", command],
+    { encoding: "utf8", windowsHide: true, env: { ...process.env, ...env } },
+  ).trim();
+}
+
+/**
  * Reads the owner and DACL of `path` with Windows PowerShell's Get-Acl, so the
- * check does not depend on the code under test. The path travels in an
- * environment variable, never as PowerShell source text.
+ * check does not depend on the code under test. Module autoloading is off and
+ * 5.1's own Security module is imported by path, so no module search runs.
+ * Autoloading searches PSModulePath: under pwsh 7 (GitHub Actions' Windows
+ * shell) that finds pwsh 7's Security module, which 5.1 cannot load; without
+ * PSModulePath, each call took about 22 s on the windows-11-arm runners,
+ * likely because the search reads every module manifest when the module
+ * analysis cache is cold (2.3 s on swift with a fresh cache file).
  */
 function readAcl(path: string): {
   owner: string;
   daclFlags: string;
   aces: string[];
 } {
-  const sddl = execFileSync(
-    system32("WindowsPowerShell", "v1.0", "powershell.exe"),
-    [
-      "-NoLogo",
-      "-NoProfile",
-      "-NonInteractive",
-      "-Command",
+  const sddl = windowsPowerShell(
+    "$PSModuleAutoloadingPreference = 'None'; " +
+      'Import-Module -Name "$PSHOME\\Modules\\Microsoft.PowerShell.Security\\Microsoft.PowerShell.Security.psd1"; ' +
       "(Get-Acl -LiteralPath $env:FSM_ACL_PATH).GetSecurityDescriptorSddlForm('Owner, Access')",
-    ],
-    {
-      encoding: "utf8",
-      windowsHide: true,
-      env: { ...windowsPowerShellEnv(), FSM_ACL_PATH: path },
-    },
-  ).trim();
+    { FSM_ACL_PATH: path },
+  );
   // "O:<owner>D:<flags>(<ace>)(<ace>)...". Owners are SIDs or two-letter
   // aliases, neither of which contains "D:".
   const dacl = sddl.indexOf("D:");
@@ -55,17 +63,15 @@ function readAcl(path: string): {
 }
 
 /**
- * The environment without PSModulePath. Under pwsh 7, as in GitHub Actions'
- * default Windows shell, PSModulePath lists pwsh 7's module folders first, and
- * Windows PowerShell 5.1 then fails to load Get-Acl's module from them. 5.1
- * rebuilds its own default path when the variable is absent.
+ * How SDDL spells `sid`: a two-letter alias for some well-known accounts,
+ * such as "LA" for this machine's built-in Administrator (RID 500, the user
+ * on GitHub's Windows runners), and the SID itself otherwise.
  */
-function windowsPowerShellEnv(): NodeJS.ProcessEnv {
-  return Object.fromEntries(
-    Object.entries(process.env).filter(
-      ([key]) => key.toLowerCase() !== "psmodulepath",
-    ),
-  );
+function sddlSpelling(sid: string): string {
+  return windowsPowerShell(
+    "[System.Security.AccessControl.RawSecurityDescriptor]::new('O:' + $env:FSM_SID).GetSddlForm('Owner')",
+    { FSM_SID: sid },
+  ).replace(/^O:/, "");
 }
 
 /** Pinned System32 tools: Git for Windows puts a POSIX `whoami` on PATH. */
@@ -97,9 +103,12 @@ const describeNotWindows = isWindows ? describe.skip : describe;
 describeWindows("owner-only ACLs (Windows)", () => {
   let tempDir: string;
   let sid: string;
+  /** `sid` as Get-Acl's SDDL spells it. */
+  let sddlSid: string;
 
   beforeAll(() => {
     sid = currentUserSid();
+    sddlSid = sddlSpelling(sid);
   });
 
   beforeEach(async () => {
@@ -118,11 +127,11 @@ describeWindows("owner-only ACLs (Windows)", () => {
 
   function expectOwnerOnly(path: string, directory: boolean) {
     const acl = readAcl(path);
-    expect(acl.owner).toBe(sid);
+    expect(acl.owner).toBe(sddlSid);
     // "P" (protected) is required. SetNamedSecurityInfoW also sets "AI"
     // (auto-inherited), which grants nothing.
     expect(acl.daclFlags).toMatch(/^PA?I?$/);
-    expect(acl.aces).toEqual([`A;${directory ? "OICI" : ""};FA;;;${sid}`]);
+    expect(acl.aces).toEqual([`A;${directory ? "OICI" : ""};FA;;;${sddlSid}`]);
   }
 
   describe("createOwnerOnlyFile()", () => {
@@ -221,7 +230,7 @@ describeWindows("owner-only ACLs (Windows)", () => {
       const child = join(dir, "child.txt");
       await fs.writeFile(child, "x");
       const acl = readAcl(child);
-      expect(acl.aces).toEqual([`A;ID;FA;;;${sid}`]);
+      expect(acl.aces).toEqual([`A;ID;FA;;;${sddlSid}`]);
     });
 
     it("rejects with EEXIST when the directory exists", async () => {
@@ -252,7 +261,7 @@ describeWindows("owner-only ACLs (Windows)", () => {
     it("restricts an existing file", async () => {
       const file = join(tempDir, "auth.db");
       await fs.writeFile(file, "data");
-      expect(readAcl(file).aces).not.toEqual([`A;;FA;;;${sid}`]);
+      expect(readAcl(file).aces).not.toEqual([`A;;FA;;;${sddlSid}`]);
       await setOwnerOnly(file);
       expectOwnerOnly(file, false);
       expect(await fs.readFile(file, "utf8")).toBe("data");
@@ -267,7 +276,7 @@ describeWindows("owner-only ACLs (Windows)", () => {
 
       await setOwnerOnly(dir);
       expectOwnerOnly(dir, true);
-      expect(readAcl(child).aces).toEqual([`A;ID;FA;;;${sid}`]);
+      expect(readAcl(child).aces).toEqual([`A;ID;FA;;;${sddlSid}`]);
     });
 
     it("works where the user owns the file but lacks WRITE_OWNER", async () => {
@@ -284,7 +293,7 @@ describeWindows("owner-only ACLs (Windows)", () => {
         [file, "/inheritance:r", "/grant:r", `*${sid}:(M)`],
         { windowsHide: true },
       );
-      expect(readAcl(file).aces).toEqual([`A;;0x1301bf;;;${sid}`]);
+      expect(readAcl(file).aces).toEqual([`A;;0x1301bf;;;${sddlSid}`]);
       await setOwnerOnly(file);
       expectOwnerOnly(file, false);
     });
