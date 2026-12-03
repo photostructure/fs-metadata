@@ -4,7 +4,6 @@ import { platform } from "node:os";
 import { exit } from "node:process";
 
 const isLinux = platform() === "linux";
-const isMacOS = platform() === "darwin";
 
 const npmVersion = execSync("npm --version", { encoding: "utf8" }).trim();
 const [npmMajor, npmMinor] = npmVersion.split(".").map(Number);
@@ -45,6 +44,9 @@ run({
 });
 run({ cmd: "npm run clean", desc: "Start fresh" });
 run({ cmd: "npm run fmt", desc: "Formatting code" });
+// lint:native reuses an existing compile_commands.json, which lacks native
+// files added since it was generated.
+rmSync("compile_commands.json", { force: true });
 run({ cmd: "npm run lint", desc: "Running linting checks" });
 run({ cmd: "npm run docs", desc: "TypeDoc generation" });
 run({ cmd: "npm run build:dist", desc: "Building distribution files" });
@@ -74,13 +76,6 @@ if (isLinux && isGlibc) {
 }
 
 run({ cmd: "npm run tests", desc: "Running tests in ESM & CJS mode" });
-
-// Platform-specific checks
-if (isLinux || isMacOS) {
-  // Remove stale compile_commands.json to ensure it's regenerated with current settings
-  rmSync("compile_commands.json", { force: true });
-  run({ cmd: "npm run lint:native", desc: "Running clang-tidy" });
-}
 
 // Run comprehensive memory tests (cross-platform)
 // This includes Windows debug memory check on Windows
