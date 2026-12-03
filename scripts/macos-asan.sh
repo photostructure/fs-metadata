@@ -17,6 +17,8 @@ if [[ "$(uname)" != "Darwin" ]]; then
     exit 0
 fi
 
+source "$(dirname "${BASH_SOURCE[0]}")/node-gyp-rebuild.sh"
+
 # Clean and rebuild with AddressSanitizer
 echo -e "${YELLOW}Cleaning previous builds...${NC}"
 npm run clean:native
@@ -69,7 +71,7 @@ else
 fi
 
 # Build the native module
-npm run node-gyp-rebuild
+node_gyp_rebuild
 
 # Run tests with ASan and UBSan.
 echo -e "${YELLOW}Running tests with AddressSanitizer and UBSan...${NC}"
@@ -134,7 +136,7 @@ unset DYLD_INSERT_LIBRARIES ASAN_OPTIONS UBSAN_OPTIONS
 unset CFLAGS CXXFLAGS LDFLAGS FS_METADATA_SANITIZE
 unset MallocScribble MallocGuardEdges
 npm run clean:native
-npm run node-gyp-rebuild
+node_gyp_rebuild
 
 # Keep install coverage mandatory, with a native binary the shell can load.
 echo -e "${YELLOW}Running install lifecycle tests without sanitizers...${NC}"

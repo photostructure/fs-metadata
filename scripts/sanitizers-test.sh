@@ -121,9 +121,10 @@ fi
 unset LD_PRELOAD
 
 # Build the native module
+source "$(dirname "${BASH_SOURCE[0]}")/node-gyp-rebuild.sh"
 echo "Building with AddressSanitizer and UBSan..."
 npm run clean:native
-npm run node-gyp-rebuild
+node_gyp_rebuild
 
 # Run tests and capture output
 echo -e "${YELLOW}Running tests with AddressSanitizer and UBSan...${NC}"

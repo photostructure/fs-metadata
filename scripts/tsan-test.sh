@@ -113,9 +113,10 @@ if [[ -z "$TSAN_LIB" || ! -f "$TSAN_LIB" ]]; then
 fi
 echo -e "${BLUE}Using TSan library: $TSAN_LIB${NC}"
 
+source "$(dirname "${BASH_SOURCE[0]}")/node-gyp-rebuild.sh"
 echo "Building with ThreadSanitizer..."
 npm run clean:native
-npm run node-gyp-rebuild
+node_gyp_rebuild
 
 echo -e "${YELLOW}Running concurrency stress harness with ThreadSanitizer...${NC}"
 set +e
