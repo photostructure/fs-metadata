@@ -29,6 +29,13 @@ npm run lint:native
 The script discovers LLVM's `clang-tidy.exe` in standard LLVM and Visual Studio locations, then
 falls back to `clang-tidy` on `PATH`. Install LLVM if no supported executable is found.
 
+The LLVM version must be one the installed MSVC standard library accepts. MSVC 14.52 (Visual
+Studio 2026) rejects anything older than Clang 22: every translation unit fails with
+`STL1000: Unexpected compiler version, expected Clang 22 or newer`. The CI lint job therefore
+installs a pinned LLVM (`choco upgrade llvm --version 22.1.8` in `build.yml`) instead of using
+the runner image's copy, and fails if `C:\Program Files\LLVM\bin\clang-tidy.exe` reports another
+version.
+
 ## Troubleshooting
 
 - Do not add message-text filtering for standard-library or missing-header diagnostics.
