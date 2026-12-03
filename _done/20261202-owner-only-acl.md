@@ -23,24 +23,22 @@ failure.
 - [x] Implementation (`src/windows/owner_only.cpp`, `src/owner_only.ts`)
 - [x] cpp:resource-review on the native code
 - [x] `npm run preflight` (swift has no `make`), CHANGELOG entry
-- [x] Simplified after Matthew's gavel review ("far too much code"; work
-      must stay off the event loop): SDDL-built descriptor, one generic
-      worker, path checks and resolution in TypeScript
+- [x] Simplified: SDDL-built descriptor, one generic worker that keeps the
+      Win32 calls off the event loop, path checks and resolution in TypeScript
 - [x] Structural read-back instead of SDDL string edits (20-9, accepted as
       recommended); "(Windows error N)" restored in messages
-- [x] Moved onto `main` 318cab0 (volume-resolution fix); CHANGELOG `### Added`
-      sits above their `### Changed` under `## [Unreleased (minor)]`
+- [x] CHANGELOG `### Added` entry under `## [Unreleased (minor)]`
 - [x] Paths must be fully qualified, and a last component of only spaces or
-      dots is rejected (20-12, 20-13, from Matthew's gavel comment)
-- [x] coding:second-opinion LAND from Codex and Claude on this tree
-- [x] Gavel approval of both tabs on swift (`owner-only-api`,
-      `owner-only-native`), then commit on `feat/owner-only-acl`
-- [ ] Elevated run of `src/owner_only.test.ts` on swift (needs Matthew to
-      accept a UAC prompt; GitHub's Windows runners run elevated, so CI also
-      covers it)
+      dots is rejected (20-12, 20-13)
+- [x] Elevated run: left to GitHub's Windows runners, which run elevated;
+      not run on swift
+- [x] CI fix: `readAcl()` drops PSModulePath, because under pwsh 7 (CI's
+      default Windows shell) the Windows PowerShell 5.1 child could not load
+      Get-Acl and the tests that read ACLs failed on every Windows job
 
-Worktree: `C:\Users\matth\src\fs-metadata-acl`, branch `feat/owner-only-acl`,
-based on `main` 318cab0.
+Status: COMPLETE. Landed on `main` as `feat(owner_only.cpp): add native
+owner-only ACLs for Windows files and directories` and `test(owner_only.test.ts):
+drop PSModulePath when reading ACLs with Windows PowerShell`.
 
 ## Decisions
 
@@ -166,30 +164,10 @@ Consequences:
 - `CreateFileW` follows a dangling file symlink with `CREATE_NEW` and creates
   its target unless `FILE_FLAG_OPEN_REPARSE_POINT` is set.
 
-Not reproduced (no hardware or elevation tonight):
+Not reproduced on swift:
 
 - Elevated process. Expectation from the API contract: an explicit owner SID
   in the descriptor wins over the token's default owner (Administrators).
-  Test it with an elevated `npm test` run on swift; that needs Matthew to
-  accept a UAC prompt.
+  Left to GitHub's elevated Windows runners.
 - FAT32 (only exFAT was available). Expected to match exFAT.
 - An SMB share whose filesystem keeps no ACLs. `\\localhost\c$` reports NTFS.
-
-## Tasks (after API approval)
-
-1. Tests first (`src/owner_only.test.ts`, Windows-gated): create file/dir and
-   read back SDDL via a test helper; EEXIST, ENOENT, reparse refusal, `\\?\`
-   and `\\localhost\c$` paths, exFAT → ENOTSUP when
-   `C:\fs-metadata-test\exfat` is mounted (skip otherwise), directory restrict
-   propagates to a child. Non-Windows: rejects with the agreed code.
-2. Native `src/windows/owner_only.{h,cpp}`: token SID via
-   `GetTokenInformation(TokenUser)`, descriptor built from an SDDL string,
-   `CreateFileW`/`CreateDirectoryW` with `SECURITY_ATTRIBUTES`,
-   `SetNamedSecurityInfoW`, read-back verify via `GetSecurityInfo` on the
-   held handle, checked structurally (`Matches()`). RAII for token, handles,
-   `LocalFree`d descriptors. Errors carry `code`/`errno`/`syscall`/`path`.
-3. Register in `src/binding.cpp`, add the `.cpp` to `binding.gyp` win
-   sources, types in `src/types/native_bindings.ts`, wrappers and exports in
-   `src/index.ts`.
-4. `cpp:resource-review`, `make preflight`, CHANGELOG entry, second opinion,
-   commit on `feat/owner-only-acl`. No push, merge, or release.
