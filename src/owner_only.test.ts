@@ -36,7 +36,7 @@ function readAcl(path: string): {
     {
       encoding: "utf8",
       windowsHide: true,
-      env: { ...process.env, FSM_ACL_PATH: path },
+      env: { ...windowsPowerShellEnv(), FSM_ACL_PATH: path },
     },
   ).trim();
   // "O:<owner>D:<flags>(<ace>)(<ace>)...". Owners are SIDs or two-letter
@@ -52,6 +52,20 @@ function readAcl(path: string): {
     daclFlags: firstAce < 0 ? rest : rest.slice(0, firstAce),
     aces: firstAce < 0 ? [] : rest.slice(firstAce + 1, -1).split(")("),
   };
+}
+
+/**
+ * The environment without PSModulePath. Under pwsh 7, as in GitHub Actions'
+ * default Windows shell, PSModulePath lists pwsh 7's module folders first, and
+ * Windows PowerShell 5.1 then fails to load Get-Acl's module from them. 5.1
+ * rebuilds its own default path when the variable is absent.
+ */
+function windowsPowerShellEnv(): NodeJS.ProcessEnv {
+  return Object.fromEntries(
+    Object.entries(process.env).filter(
+      ([key]) => key.toLowerCase() !== "psmodulepath",
+    ),
+  );
 }
 
 /** Pinned System32 tools: Git for Windows puts a POSIX `whoami` on PATH. */
