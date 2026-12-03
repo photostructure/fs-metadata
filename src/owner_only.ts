@@ -2,13 +2,13 @@
 
 import { constants } from "node:os";
 import { basename, dirname, resolve } from "node:path";
-import { isWindows } from "./platform";
+import { isMacOS, isWindows } from "./platform";
 import type { NativeBindingsFn } from "./types/native_bindings";
 
 export function notImplemented(syscall: string, path: string): Error {
   return Object.assign(
     new Error(
-      `ENOSYS: owner-only ACLs are implemented only on Windows, ${syscall} '${path}'`,
+      `ENOSYS: owner-only permissions are implemented only on Windows and macOS, ${syscall} '${path}'`,
     ),
     // libuv's errno is the negated platform errno on macOS and Linux.
     { code: "ENOSYS", errno: -constants.errno.ENOSYS, syscall, path },
@@ -21,16 +21,26 @@ export function notImplemented(syscall: string, path: string): Error {
 const FullyQualified = /^(?:[a-z]:[\\/]|[\\/]{2}[^\\/]+[\\/][^\\/])/i;
 
 /**
- * Returns `path` normalized (`..`, `/`, trailing separators) for the native
- * layer, or throws a TypeError for a path these functions must not guess at:
- * one that depends on the working directory or its drive, one whose last
- * component Win32 would strip away, or one containing NUL.
+ * Returns `path` for the native layer, or throws a TypeError for a path these
+ * functions must not guess at: one that depends on the working directory (or,
+ * on Windows, its drive), one whose last component Win32 would strip away, or
+ * one containing NUL. On Windows, `..`, `/`, and trailing separators are
+ * normalized, as Win32 itself does. On macOS only trailing separators are
+ * removed, because they make the kernel follow a final symlink; the kernel
+ * resolves `..` after following a symlink, so collapsing it here could name a
+ * different file than `node:fs` reaches with the same string.
  */
 export function qualifiedPath(path: string): string {
-  // A NUL would make the Win32 call act on a shorter path than the caller
+  // A NUL would make the native call act on a shorter path than the caller
   // named.
   if (path.includes("\0")) {
     throw new TypeError("Path must not contain NUL characters");
+  }
+  if (!isWindows) {
+    if (!path.startsWith("/")) {
+      throw new TypeError(`Path must be absolute: ${JSON.stringify(path)}`);
+    }
+    return path.replace(/\/+$/, "") || "/";
   }
   if (!FullyQualified.test(path)) {
     throw new TypeError(
@@ -48,24 +58,29 @@ export function qualifiedPath(path: string): string {
   return target;
 }
 
-// The native calls resolve with whether the ACL read back matched.
+// The native calls resolve with whether the permissions read back matched.
 function requireMatched(matched: boolean, path: string): void {
   if (!matched) {
+    const [what, syscall] = isWindows
+      ? ["ACL", "GetSecurityInfo"]
+      : ["owner, mode, or ACL", "acl_get_fd_np"];
     // Not a system error, so no errno, like Node.js's own ERR_* errors.
     throw Object.assign(
       new Error(
-        `ERR_OWNER_ONLY_VERIFY: the ACL read back is not owner-only, GetSecurityInfo '${path}'`,
+        `ERR_OWNER_ONLY_VERIFY: the ${what} read back is not owner-only, ${syscall} '${path}'`,
       ),
-      { code: "ERR_OWNER_ONLY_VERIFY", syscall: "GetSecurityInfo", path },
+      { code: "ERR_OWNER_ONLY_VERIFY", syscall, path },
     );
   }
 }
+
+const isSupported = isWindows || isMacOS;
 
 export async function createOwnerOnlyFileImpl(
   path: string,
   nativeFn: NativeBindingsFn,
 ): Promise<void> {
-  if (!isWindows) throw notImplemented("createOwnerOnlyFile", path);
+  if (!isSupported) throw notImplemented("createOwnerOnlyFile", path);
   const target = qualifiedPath(path);
   const native = await nativeFn();
   requireMatched(
@@ -78,7 +93,7 @@ export async function createOwnerOnlyDirectoryImpl(
   path: string,
   nativeFn: NativeBindingsFn,
 ): Promise<void> {
-  if (!isWindows) throw notImplemented("createOwnerOnlyDirectory", path);
+  if (!isSupported) throw notImplemented("createOwnerOnlyDirectory", path);
   const target = qualifiedPath(path);
   const native = await nativeFn();
   requireMatched(
@@ -91,7 +106,7 @@ export async function setOwnerOnlyImpl(
   path: string,
   nativeFn: NativeBindingsFn,
 ): Promise<void> {
-  if (!isWindows) throw notImplemented("setOwnerOnly", path);
+  if (!isSupported) throw notImplemented("setOwnerOnly", path);
   const target = qualifiedPath(path);
   requireMatched(await (await nativeFn()).setOwnerOnly(target), target);
 }

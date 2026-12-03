@@ -2,7 +2,7 @@
 
 import { execFileSync } from "node:child_process";
 import fs from "node:fs/promises";
-import { constants } from "node:os";
+import { constants, tmpdir } from "node:os";
 import { join } from "node:path";
 import { types } from "node:util";
 import {
@@ -11,7 +11,7 @@ import {
   setOwnerOnly,
 } from "./index";
 import { notImplemented, qualifiedPath } from "./owner_only";
-import { isWindows } from "./platform";
+import { isLinux, isMacOS, isWindows } from "./platform";
 import { tmpDirNotHidden } from "./test-utils/platform";
 
 /**
@@ -98,7 +98,6 @@ function currentUserSid(): string {
 }
 
 const describeWindows = isWindows ? describe : describe.skip;
-const describeNotWindows = isWindows ? describe.skip : describe;
 
 describeWindows("owner-only ACLs (Windows)", () => {
   let tempDir: string;
@@ -371,56 +370,6 @@ describeWindows("owner-only ACLs (Windows)", () => {
     });
   });
 
-  // Set FS_METADATA_TEST_NO_ACL_DIR to an existing directory on a volume
-  // without ACLs, such as exFAT or FAT32, to run these. exFAT accepts every
-  // ACL call without an error and reads back owner Everyone with a NULL DACL
-  // (FAT32 not measured), so the API must refuse such a volume from its
-  // FILE_PERSISTENT_ACLS flag.
-  const noAclDir = process.env["FS_METADATA_TEST_NO_ACL_DIR"];
-  (noAclDir == null ? describe.skip : describe)("volumes without ACLs", () => {
-    let scratch: string;
-
-    beforeEach(async () => {
-      scratch = await fs.mkdtemp(join(noAclDir!, "owner-only-"));
-    });
-
-    afterEach(async () => {
-      await fs.rm(scratch, {
-        recursive: true,
-        force: true,
-        maxRetries: 3,
-        retryDelay: 100,
-      });
-    });
-
-    it("createOwnerOnlyFile() rejects with ENOTSUP and creates nothing", async () => {
-      const file = join(scratch, "secret.txt");
-      await expect(createOwnerOnlyFile(file)).rejects.toMatchObject({
-        code: "ENOTSUP",
-        path: file,
-      });
-      expect(await fs.readdir(scratch)).toEqual([]);
-    });
-
-    it("createOwnerOnlyDirectory() rejects with ENOTSUP and creates nothing", async () => {
-      const dir = join(scratch, "auth");
-      await expect(createOwnerOnlyDirectory(dir)).rejects.toMatchObject({
-        code: "ENOTSUP",
-        path: dir,
-      });
-      expect(await fs.readdir(scratch)).toEqual([]);
-    });
-
-    it("setOwnerOnly() rejects with ENOTSUP", async () => {
-      const file = join(scratch, "plain.txt");
-      await fs.writeFile(file, "x");
-      await expect(setOwnerOnly(file)).rejects.toMatchObject({
-        code: "ENOTSUP",
-        path: file,
-      });
-    });
-  });
-
   // Every row resolves inside tempDir (the working directory is tempDir while
   // the row runs), so a regression in qualifiedPath() can only touch it.
   it.each<[string, (dir: string) => string, string]>([
@@ -492,7 +441,446 @@ describeWindows("owner-only ACLs (Windows)", () => {
   });
 });
 
-describeNotWindows("owner-only ACLs (macOS and Linux)", () => {
+// The everyone group's fixed UUID, which ls prints in its place when it
+// cannot look the group's name up (as in a sandbox without Open Directory).
+const EveryoneUuid = "ABCDEFAB-CDEF-ABCD-EFAB-CDEF0000000C";
+
+/**
+ * The extended ACL entries of `path` as `ls -lde` prints them, so the check
+ * does not depend on the code under test. `-d` lists a directory itself.
+ */
+function readMacAcl(path: string): string[] {
+  return execFileSync("/bin/ls", ["-lde", path], { encoding: "utf8" })
+    .split("\n")
+    .slice(1)
+    .filter((line) => line.trim() !== "")
+    .map((line) =>
+      line.replace(/^\s*\d+: /, "").replace(EveryoneUuid, "group:everyone"),
+    );
+}
+
+function addMacAcl(entry: string, path: string): void {
+  execFileSync("/bin/chmod", ["+a", entry, path]);
+}
+
+async function modeOf(path: string): Promise<number> {
+  return (await fs.lstat(path)).mode & 0o7777;
+}
+
+// An entry like the one that survived chmod 0600 in PhotoStructure: the
+// parent passes it to every file and directory created inside it.
+const InheritableEntry = "everyone allow read,file_inherit,directory_inherit";
+const InheritedEntry = "group:everyone inherited allow read";
+
+// os.tmpdir() is on the internal APFS volume. Set FS_METADATA_TEST_ACL_DIR
+// to an existing directory on another volume that keeps ACLs and honors
+// ownership, such as HFS+ (a disk image attached with
+// `hdiutil attach -owners on`), to also run these there.
+const aclDir = process.env["FS_METADATA_TEST_ACL_DIR"];
+const macVolumes = [tmpdir(), ...(aclDir == null ? [] : [aclDir])];
+
+// describe.each rejects an empty table, so other platforms skip the block.
+(isMacOS ? describe : describe.skip).each(macVolumes)(
+  "owner-only permissions (macOS, under %s)",
+  (base) => {
+    let tempDir: string;
+
+    beforeEach(async () => {
+      tempDir = await fs.mkdtemp(join(base, "owner-only-"));
+      addMacAcl(InheritableEntry, tempDir);
+    });
+
+    afterEach(async () => {
+      await fs.rm(tempDir, { recursive: true, force: true });
+    });
+
+    async function expectOwnerOnly(path: string, directory: boolean) {
+      expect((await fs.lstat(path)).uid).toBe(process.getuid!());
+      expect(await modeOf(path)).toBe(directory ? 0o700 : 0o600);
+      expect(readMacAcl(path)).toEqual([]);
+    }
+
+    it("the fixture passes an ACL entry to a 0600 file, which chmod alone leaves", async () => {
+      const file = join(tempDir, "plain.txt");
+      await fs.writeFile(file, "x", { mode: 0o600 });
+      await fs.chmod(file, 0o600);
+      expect(await modeOf(file)).toBe(0o600);
+      expect(readMacAcl(file)).toEqual([InheritedEntry]);
+    });
+
+    describe("createOwnerOnlyFile()", () => {
+      it("creates an empty 0600 file without the parent's ACL entry", async () => {
+        const file = join(tempDir, "settings.toml");
+        await createOwnerOnlyFile(file);
+        expect((await fs.stat(file)).size).toBe(0);
+        await expectOwnerOnly(file, false);
+      });
+
+      it("keeps the file owner-only when the caller then writes to it", async () => {
+        const file = join(tempDir, "settings.toml");
+        await createOwnerOnlyFile(file);
+        await fs.writeFile(file, "hunter2");
+        expect(await fs.readFile(file, "utf8")).toBe("hunter2");
+        await expectOwnerOnly(file, false);
+      });
+
+      it("sets 0600 whatever the umask", async () => {
+        const file = join(tempDir, "settings.toml");
+        const previous = process.umask(0o777);
+        try {
+          await createOwnerOnlyFile(file);
+        } finally {
+          process.umask(previous);
+        }
+        await expectOwnerOnly(file, false);
+      });
+
+      it("resolves .. after a symlink as the kernel does", async () => {
+        // node:fs, which the caller then writes with, resolves lib/.. to
+        // data/, not to tempDir.
+        await fs.mkdir(join(tempDir, "data", "library"), { recursive: true });
+        await fs.symlink(
+          join(tempDir, "data", "library"),
+          join(tempDir, "lib"),
+        );
+        const file = `${tempDir}/lib/../settings.toml`;
+        await createOwnerOnlyFile(file);
+        await fs.writeFile(file, "secret");
+        await expectOwnerOnly(join(tempDir, "data", "settings.toml"), false);
+        await expect(
+          fs.access(join(tempDir, "settings.toml")),
+        ).rejects.toMatchObject({ code: "ENOENT" });
+      });
+
+      it("rejects with EEXIST and leaves an existing file alone", async () => {
+        const file = join(tempDir, "existing.txt");
+        await fs.writeFile(file, "keep me", { mode: 0o644 });
+        await expect(createOwnerOnlyFile(file)).rejects.toMatchObject({
+          code: "EEXIST",
+          errno: -constants.errno.EEXIST,
+          path: file,
+        });
+        expect(await fs.readFile(file, "utf8")).toBe("keep me");
+        expect(readMacAcl(file)).toEqual([InheritedEntry]);
+      });
+
+      it("rejects with EEXIST on an existing directory", async () => {
+        const dir = join(tempDir, "dir");
+        await fs.mkdir(dir);
+        await expect(createOwnerOnlyFile(dir)).rejects.toMatchObject({
+          code: "EEXIST",
+          path: dir,
+        });
+      });
+
+      it("rejects with EEXIST on a dangling symlink instead of creating its target", async () => {
+        const target = join(tempDir, "target.txt");
+        const link = join(tempDir, "link.txt");
+        await fs.symlink(target, link);
+        await expect(createOwnerOnlyFile(link)).rejects.toMatchObject({
+          code: "EEXIST",
+          path: link,
+        });
+        await expect(fs.access(target)).rejects.toMatchObject({
+          code: "ENOENT",
+        });
+      });
+
+      it("rejects with ENOENT when the parent directory is missing", async () => {
+        const file = join(tempDir, "missing", "settings.toml");
+        await expect(createOwnerOnlyFile(file)).rejects.toMatchObject({
+          code: "ENOENT",
+          path: file,
+        });
+      });
+    });
+
+    describe("createOwnerOnlyDirectory()", () => {
+      it("creates a 0700 directory without the parent's ACL entry, so its entries inherit none", async () => {
+        const dir = join(tempDir, "archive");
+        await createOwnerOnlyDirectory(dir);
+        await expectOwnerOnly(dir, true);
+
+        const child = join(dir, "child.txt");
+        await fs.writeFile(child, "x");
+        expect(readMacAcl(child)).toEqual([]);
+      });
+
+      it("sets 0700 whatever the umask", async () => {
+        const dir = join(tempDir, "archive");
+        const previous = process.umask(0o777);
+        try {
+          await createOwnerOnlyDirectory(dir);
+        } finally {
+          process.umask(previous);
+        }
+        await expectOwnerOnly(dir, true);
+      });
+
+      it("rejects with EEXIST when the directory exists", async () => {
+        const dir = join(tempDir, "archive");
+        await fs.mkdir(dir);
+        await expect(createOwnerOnlyDirectory(dir)).rejects.toMatchObject({
+          code: "EEXIST",
+          path: dir,
+        });
+        expect(readMacAcl(dir)).toEqual([
+          "group:everyone inherited allow list,file_inherit,directory_inherit",
+        ]);
+      });
+
+      it("rejects with EEXIST on a dangling symlink named with a trailing separator", async () => {
+        // macOS mkdir follows a final symlink when the name ends in "/".
+        const target = join(tempDir, "target");
+        const link = join(tempDir, "link");
+        await fs.symlink(target, link);
+        await expect(
+          createOwnerOnlyDirectory(link + "/"),
+        ).rejects.toMatchObject({ code: "EEXIST", path: link });
+        await expect(fs.access(target)).rejects.toMatchObject({
+          code: "ENOENT",
+        });
+      });
+
+      it("rejects with ENOENT when the parent directory is missing", async () => {
+        const dir = join(tempDir, "missing", "archive");
+        await expect(createOwnerOnlyDirectory(dir)).rejects.toMatchObject({
+          code: "ENOENT",
+          path: dir,
+        });
+      });
+
+      it("creates a directory named with a trailing separator", async () => {
+        const dir = join(tempDir, "archive");
+        await createOwnerOnlyDirectory(dir + "/");
+        await expectOwnerOnly(dir, true);
+      });
+    });
+
+    describe("setOwnerOnly()", () => {
+      it("restricts an existing file and removes its inherited ACL entry", async () => {
+        const file = join(tempDir, "settings.toml");
+        await fs.writeFile(file, "data", { mode: 0o644 });
+        expect(readMacAcl(file)).toEqual([InheritedEntry]);
+        await setOwnerOnly(file);
+        await expectOwnerOnly(file, false);
+        expect(await fs.readFile(file, "utf8")).toBe("data");
+      });
+
+      it("removes explicit allow and deny entries", async () => {
+        const file = join(tempDir, "settings.toml");
+        await fs.writeFile(file, "data");
+        addMacAcl("everyone allow write", file);
+        addMacAcl("everyone deny delete", file);
+        expect(readMacAcl(file)).toHaveLength(3);
+        await setOwnerOnly(file);
+        await expectOwnerOnly(file, false);
+      });
+
+      it("sets exactly 0600, clearing the setuid bit", async () => {
+        const file = join(tempDir, "tool");
+        await fs.writeFile(file, "x");
+        await fs.chmod(file, 0o4755);
+        await setOwnerOnly(file);
+        await expectOwnerOnly(file, false);
+      });
+
+      it("restricts an existing directory to 0700 without ACL entries", async () => {
+        const dir = join(tempDir, "archive");
+        await fs.mkdir(dir, { mode: 0o755 });
+        expect(readMacAcl(dir)).toHaveLength(1);
+        await setOwnerOnly(dir);
+        await expectOwnerOnly(dir, true);
+      });
+
+      it("resolves .. after a symlink as the kernel does", async () => {
+        await fs.mkdir(join(tempDir, "data", "library"), { recursive: true });
+        await fs.symlink(
+          join(tempDir, "data", "library"),
+          join(tempDir, "lib"),
+        );
+        const decoy = join(tempDir, "settings.toml");
+        await fs.writeFile(decoy, "x", { mode: 0o644 });
+        const file = `${tempDir}/lib/../settings.toml`;
+        await fs.writeFile(file, "secret", { mode: 0o644 });
+        await setOwnerOnly(file);
+        await expectOwnerOnly(join(tempDir, "data", "settings.toml"), false);
+        expect(await modeOf(decoy)).toBe(0o644);
+      });
+
+      it("is idempotent", async () => {
+        const file = join(tempDir, "settings.toml");
+        await createOwnerOnlyFile(file);
+        await setOwnerOnly(file);
+        await setOwnerOnly(file);
+        await expectOwnerOnly(file, false);
+      });
+
+      it("rejects with ENOENT for a missing path", async () => {
+        const file = join(tempDir, "missing.txt");
+        await expect(setOwnerOnly(file)).rejects.toMatchObject({
+          code: "ENOENT",
+          path: file,
+        });
+      });
+
+      it("rejects with EACCES for a file the user cannot read", async () => {
+        const file = join(tempDir, "settings.toml");
+        await fs.writeFile(file, "x");
+        await fs.chmod(file, 0o200);
+        // Remove the inherited entry, which grants read.
+        execFileSync("/bin/chmod", ["-N", file]);
+        await expect(setOwnerOnly(file)).rejects.toMatchObject({
+          code: "EACCES",
+          syscall: "open",
+          path: file,
+        });
+        expect(await modeOf(file)).toBe(0o200);
+      });
+
+      it.each(["file", "directory"])(
+        "rejects with ELOOP for a symlink to a %s and leaves its target alone",
+        async (kind) => {
+          const target = join(tempDir, "target");
+          if (kind === "file") {
+            await fs.writeFile(target, "x", { mode: 0o644 });
+          } else {
+            await fs.mkdir(target, { mode: 0o755 });
+          }
+          const before = [await modeOf(target), readMacAcl(target)];
+          const link = join(tempDir, "link");
+          await fs.symlink(target, link);
+          // A trailing separator would make the open follow the link.
+          for (const path of [link, link + "/"]) {
+            await expect(setOwnerOnly(path)).rejects.toMatchObject({
+              code: "ELOOP",
+              path: link,
+            });
+          }
+          expect([await modeOf(target), readMacAcl(target)]).toEqual(before);
+        },
+      );
+    });
+
+    it("rejects errors that carry errno and a message naming the path", async () => {
+      const file = join(tempDir, "missing.txt");
+      const error = await setOwnerOnly(file).catch((e: unknown) => e);
+      expect(types.isNativeError(error)).toBe(true);
+      expect(error).toMatchObject({
+        code: "ENOENT",
+        errno: -constants.errno.ENOENT,
+        syscall: expect.any(String),
+        path: file,
+      });
+      expect((error as Error).message).toContain("ENOENT");
+      expect((error as Error).message).toContain(file);
+    });
+
+    it.each<[string, string, string]>([
+      ["an empty path", "", "absolute"],
+      ["a whitespace-only path", " \t ", "absolute"],
+      ["a relative path", "settings.toml", "absolute"],
+      ["a dot-relative path", "./settings.toml", "absolute"],
+      ["a path with a NUL", "a\0b", "NUL"],
+    ])("rejects %s with a TypeError", async (_name, path, reason) => {
+      // Run in tempDir, so a regression in qualifiedPath() can only touch it.
+      const cwd = process.cwd();
+      process.chdir(tempDir);
+      try {
+        for (const fn of [
+          createOwnerOnlyFile,
+          createOwnerOnlyDirectory,
+          setOwnerOnly,
+        ]) {
+          await expect(fn(path)).rejects.toMatchObject({
+            name: "TypeError",
+            message: expect.stringContaining(reason),
+          });
+        }
+      } finally {
+        process.chdir(cwd);
+      }
+    });
+  },
+);
+
+// Set FS_METADATA_TEST_NO_ACL_DIR to an existing directory on a volume
+// without ACLs, such as exFAT or FAT32, to run these. On Windows, exFAT
+// accepts every ACL call without an error and reads back owner Everyone with
+// a NULL DACL (FAT32 not measured), so the API must refuse such a volume from
+// its FILE_PERSISTENT_ACLS flag. On macOS, exFAT reports
+// _PC_EXTENDED_SECURITY_NP as 0.
+//
+// On macOS, set FS_METADATA_TEST_NO_OWNERS_DIR to an existing directory on a
+// volume that keeps ACLs but ignores ownership (mounted noowners, Get Info's
+// "Ignore ownership on this volume"), such as an external HFS+ drive. Every
+// user counts as the owner there, so mode 0600 restricts no one.
+const unsupportedVolumes = [
+  [
+    "without ACLs",
+    process.env["FS_METADATA_TEST_NO_ACL_DIR"],
+    isWindows || isMacOS,
+  ],
+  [
+    "that ignore ownership",
+    process.env["FS_METADATA_TEST_NO_OWNERS_DIR"],
+    isMacOS,
+  ],
+] as const;
+describe.each(unsupportedVolumes)(
+  "owner-only on volumes %s",
+  (_name, unsupportedDir, supported) => {
+    if (unsupportedDir == null || !supported) {
+      it.skip("needs its environment variable on Windows or macOS", () => {});
+      return;
+    }
+    let scratch: string;
+
+    beforeEach(async () => {
+      scratch = await fs.mkdtemp(join(unsupportedDir, "owner-only-"));
+    });
+
+    afterEach(async () => {
+      await fs.rm(scratch, {
+        recursive: true,
+        force: true,
+        maxRetries: 3,
+        retryDelay: 100,
+      });
+    });
+
+    it("createOwnerOnlyFile() rejects with ENOTSUP and creates nothing", async () => {
+      const file = join(scratch, "secret.txt");
+      await expect(createOwnerOnlyFile(file)).rejects.toMatchObject({
+        code: "ENOTSUP",
+        path: file,
+      });
+      expect(await fs.readdir(scratch)).toEqual([]);
+    });
+
+    it("createOwnerOnlyDirectory() rejects with ENOTSUP and creates nothing", async () => {
+      const dir = join(scratch, "auth");
+      await expect(createOwnerOnlyDirectory(dir)).rejects.toMatchObject({
+        code: "ENOTSUP",
+        path: dir,
+      });
+      expect(await fs.readdir(scratch)).toEqual([]);
+    });
+
+    it("setOwnerOnly() rejects with ENOTSUP and changes nothing", async () => {
+      const file = join(scratch, "plain.txt");
+      await fs.writeFile(file, "x");
+      const before = await modeOf(file);
+      await expect(setOwnerOnly(file)).rejects.toMatchObject({
+        code: "ENOTSUP",
+        path: file,
+      });
+      expect(await modeOf(file)).toBe(before);
+    });
+  },
+);
+
+(isLinux ? describe : describe.skip)("owner-only ACLs (Linux)", () => {
   it.each([
     ["createOwnerOnlyFile", createOwnerOnlyFile],
     ["createOwnerOnlyDirectory", createOwnerOnlyDirectory],
@@ -505,6 +893,36 @@ describeNotWindows("owner-only ACLs (macOS and Linux)", () => {
       path: "/tmp/owner-only-unused",
     });
   });
+});
+
+(isMacOS ? describe : describe.skip)("qualifiedPath() (macOS)", () => {
+  // The kernel resolves .. after following a symlink, so collapsing it in
+  // the string could name a different file than node:fs reaches. Names made
+  // only of spaces or dots are kept too: macOS does not strip them.
+  it.each(["/x//y", "/x/../y", "/x/./y", "//x", "/x/ ", "/x/..."])(
+    "returns %j unchanged",
+    (input) => {
+      expect(qualifiedPath(input)).toBe(input);
+    },
+  );
+
+  // A trailing separator makes the kernel follow a final symlink.
+  it.each([
+    ["/x/y/", "/x/y"],
+    ["/x/y//", "/x/y"],
+    ["/x/../", "/x/.."],
+    ["/", "/"],
+    ["//", "/"],
+  ])("removes trailing separators from %j", (input, expected) => {
+    expect(qualifiedPath(input)).toBe(expected);
+  });
+
+  it.each(["", "  ", "x", "./x", "../x", "~/x", "C:\\x", "/x\0y"])(
+    "rejects %j",
+    (input) => {
+      expect(() => qualifiedPath(input)).toThrow(TypeError);
+    },
+  );
 });
 
 describeWindows("qualifiedPath()", () => {

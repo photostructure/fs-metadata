@@ -14,8 +14,8 @@
 // uv.h includes winsock2.h, which must precede <windows.h>.
 #include <uv.h>
 
+#include "../common/owner_only.h"
 #include "../common/shutdown.h"
-#include "owner_only.h"
 #include "security_utils.h"
 #include "windows_arch.h"
 

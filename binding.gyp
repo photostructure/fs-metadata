@@ -235,7 +235,8 @@
               "src/darwin/volume_mount_points.cpp",
               "src/darwin/volume_metadata.cpp",
               "src/darwin/native_job.cpp",
-              "src/darwin/hidden.cpp"
+              "src/darwin/hidden.cpp",
+              "src/darwin/owner_only.cpp"
             ],
             # IMPORTANT: on macOS, gyp's make generator takes compile flags ONLY
             # from xcode_settings -- target-level `cflags`/`cflags_cc` are

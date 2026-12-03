@@ -3,11 +3,11 @@
 #include <string>
 
 #include "common/debug_log.h"
+#include "common/owner_only.h"
 #include "common/shutdown.h"
 #if defined(_WIN32)
 #include "windows/fs_meta.h"
 #include "windows/hidden.h"
-#include "windows/owner_only.h"
 #elif defined(__APPLE__)
 #include "darwin/fs_meta.h"
 #include "darwin/get_mount_point.h"
@@ -90,9 +90,6 @@ Napi::Object Init(Napi::Env env, Napi::Object exports) {
 #if defined(_WIN32) || defined(__APPLE__)
   exports.Set("isHidden", Napi::Function::New(env, GetHiddenAttribute));
   exports.Set("setHidden", Napi::Function::New(env, SetHiddenAttribute));
-#endif
-
-#if defined(_WIN32)
   exports.Set("createOwnerOnlyFile",
               Napi::Function::New(env, FSMeta::CreateOwnerOnlyFile));
   exports.Set("createOwnerOnlyDirectory",

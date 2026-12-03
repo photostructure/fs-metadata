@@ -36,25 +36,28 @@ export interface NativeBindings {
   setHidden(path: string, hidden: boolean): Promise<void>;
 
   /**
-   * Windows only. Creates a new, empty file whose owner is the process
-   * token's user and whose protected DACL grants only that user Full Control.
-   * `path` is fully qualified and `parent` is its directory. Resolves with
-   * whether the ACL read back matched. See `createOwnerOnlyFile()` in
-   * index.ts.
+   * Windows and macOS. Creates a new, empty file that only the current user
+   * can open: on Windows, owned by the process token's user with a protected
+   * DACL granting only that user Full Control; on macOS, mode 0600 with no
+   * ACL entries. `path` is fully qualified and `parent` is its directory.
+   * Resolves with whether the permissions read back matched. See
+   * `createOwnerOnlyFile()` in index.ts.
    */
   createOwnerOnlyFile(path: string, parent: string): Promise<boolean>;
 
   /**
-   * Windows only. Creates a new directory with the owner-only ACL, inherited
-   * by entries created inside it. Arguments and result as for
-   * `createOwnerOnlyFile`.
+   * Windows and macOS. Creates a new owner-only directory (on Windows, its
+   * ACL is inherited by entries created inside it; on macOS, mode 0700 with
+   * no ACL entries). Arguments and result as for `createOwnerOnlyFile`.
    */
   createOwnerOnlyDirectory(path: string, parent: string): Promise<boolean>;
 
   /**
-   * Windows only. Replaces the owner and DACL of an existing file or
-   * directory (fully qualified `path`) with the owner-only ACL. Resolves with
-   * whether the ACL read back matched. See `setOwnerOnly()` in index.ts.
+   * Windows and macOS. Makes an existing file or directory (fully qualified
+   * `path`) owner-only: on Windows, replaces its owner and DACL; on macOS,
+   * removes its ACL entries and sets mode 0600 or 0700. Resolves with
+   * whether the permissions read back matched. See `setOwnerOnly()` in
+   * index.ts.
    */
   setOwnerOnly(path: string): Promise<boolean>;
 
