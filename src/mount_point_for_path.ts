@@ -5,10 +5,11 @@ import { validateTimeoutMs, withTimeout } from "./async";
 import { debug } from "./debuglog";
 import { toError } from "./error";
 import { statAsync } from "./fs";
-import { isMacOS } from "./platform";
+import { isMacOS, isWindows } from "./platform";
 import { isBlank, isNotBlank } from "./string";
 import type { NativeBindingsFn } from "./types/native_bindings";
 import type { Options } from "./types/options";
+import { uncMountPoint } from "./unc";
 import { findMountPointByDeviceId } from "./volume_metadata";
 
 export async function getMountPointForPathImpl(
@@ -65,6 +66,11 @@ async function _getMountPointForPath(
   }
   // Resolve symlinks before matching Linux/Windows device IDs and ancestors.
   const resolved = await resolvePath(pathname);
+
+  if (isWindows) {
+    const unc = await uncMountPoint(pathname, resolved, resolvePath);
+    if (unc != null) return unc;
+  }
 
   const resolvedStat = await statAsync(resolved);
 

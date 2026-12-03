@@ -38,7 +38,7 @@ import type {
 } from "./types/native_bindings";
 import type { Options } from "./types/options";
 import type { VolumeMetadata } from "./types/volume_metadata";
-import { parseUNCPath } from "./unc";
+import { parseUNCPath, uncMountPoint } from "./unc";
 import { extractUUID } from "./uuid";
 import { VolumeHealthStatuses, directoryStatus } from "./volume_health_status";
 import { getVolumeMountPointsImpl } from "./volume_mount_points";
@@ -349,7 +349,8 @@ async function _getVolumeMetadata(
  * without `stat().dev`, which does NOT follow firmlinks.
  *
  * On Linux and Windows, `stat().dev` device IDs are reliable (no firmlinks),
- * so mount point discovery uses device ID + path prefix matching.
+ * so mount point discovery uses device ID + path prefix matching. Windows
+ * paths that resolve to UNC form use {@link uncMountPoint} instead.
  */
 export async function getVolumeMetadataForPathImpl(
   pathname: string,
@@ -419,6 +420,19 @@ async function _getVolumeMetadataForPath(
   }
   // Resolve symlinks before matching Linux/Windows device IDs and ancestors.
   const resolved = await resolvePath(pathname);
+
+  if (isWindows) {
+    const unc = await uncMountPoint(pathname, resolved, resolvePath);
+    if (unc != null) {
+      return getVolumeMetadataImpl(
+        { ...opts, mountPoint: unc },
+        nativeFn,
+        operationDeadlineMs,
+        statImpl,
+        statfsImpl,
+      );
+    }
+  }
 
   // Keep the original path so an exact Linux file bind mount remains
   // distinguishable from its containing directory.

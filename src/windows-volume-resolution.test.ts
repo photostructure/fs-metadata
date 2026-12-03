@@ -1,16 +1,25 @@
 // src/windows-volume-resolution.test.ts
 //
-// Path resolution for a Windows volume mounted only at an empty NTFS folder
-// (Disk Management's "Mount in the following empty NTFS folder"), such as
-// C:\fs-metadata-test\exfat, which has no drive letter.
+// Path resolution for the two kinds of Windows volume root that have no drive
+// letter:
+//
+//   - a volume mounted only at an empty NTFS folder (Disk Management's "Mount
+//     in the following empty NTFS folder"), such as C:\fs-metadata-test\exfat
+//   - a UNC share root, such as \\localhost\c$\
 //
 // Folder mounts are discovered with `mountvol` and their filesystems read from
 // Win32_Volume, both independent of fs-metadata. Creating one needs an
 // elevated shell, so on a host without any these tests are skipped rather than
-// passed.
+// passed. The UNC tests use the system drive's administrative share and are
+// skipped when it is not reachable.
+//
+// Mapped drives and shares this host cannot reach are covered with a stubbed
+// realpath(): Node returns UNC form for a path on a mapped drive, so a mapped
+// drive and a bare UNC path reach the same code.
 
 import { execFileSync } from "node:child_process";
-import { readdirSync, realpathSync, statSync } from "node:fs";
+import { existsSync, readdirSync, realpathSync, statSync } from "node:fs";
+import type { realpath } from "node:fs/promises";
 import { join } from "node:path";
 import {
   getMountPointForPath,
@@ -18,8 +27,10 @@ import {
   getVolumeMetadataForPath,
   getVolumeMountPoints,
 } from "./index";
+import { getMountPointForPathImpl } from "./mount_point_for_path";
+import { optionsWithDefaults } from "./options";
 import { isWindows } from "./platform";
-import { systemDrive } from "./test-utils/platform";
+import { describePlatform, systemDrive } from "./test-utils/platform";
 
 interface FolderMount {
   /** The mount folder, without a trailing backslash: C:\fs-metadata-test\exfat */
@@ -155,3 +166,84 @@ describeFolderMounts("Windows volume mounted at a folder", () => {
     }
   });
 });
+
+// The administrative share of the system drive, e.g. \\localhost\c$. It names
+// the same volume as C:\, so a lookup that falls back to matching volume serial
+// numbers lands on C:\ instead of the share.
+const share = isWindows
+  ? `\\\\localhost\\${systemDrive().charAt(0).toLowerCase()}$`
+  : "";
+const describeUNC =
+  isWindows && existsSync(join(share, "Windows")) ? describe : describe.skip;
+
+describeUNC("Windows UNC path without a drive letter", () => {
+  const shareRoot = share + "\\";
+  const inside = join(share, "Windows");
+
+  it("resolves to the share root", async () => {
+    expect(await getMountPointForPath(inside)).toBe(shareRoot);
+    expect(await getMountPointForPath(shareRoot)).toBe(shareRoot);
+  });
+
+  it("reports the share as remote", async () => {
+    const expected = {
+      mountPoint: shareRoot,
+      remote: true,
+      remoteHost: "localhost",
+      remoteShare: share.slice("\\\\localhost\\".length),
+    };
+    expect(await getVolumeMetadataForPath(inside)).toMatchObject(expected);
+    expect(await getVolumeMetadata(share)).toMatchObject(expected);
+  });
+});
+
+describePlatform("win32")(
+  "Windows paths that realpath() returns as UNC",
+  () => {
+    // Forward slashes keep these readable; w() turns them into backslashes.
+    const w = (p: string) => p.replaceAll("/", "\\");
+    // What Node's realpath() reports on a host where Z: is mapped to
+    // \\nas\photos. No candidate volume shares the NAS volume's serial number,
+    // so device matching alone would find nothing.
+    const realpaths = new Map<string, string>([
+      [w("Z:/"), w("//nas/photos")],
+      [w("Z:/2026/a.jpg"), w("//nas/photos/2026/a.jpg")],
+      [w("Z:/music"), w("//nas/music/albums")],
+      [w("//nas/photos/2026"), w("//nas/photos/2026")],
+      [w("//nas/photos2/x"), w("//nas/photos2/x")],
+      [w("C:/"), w("C:/")],
+      [w("C:/nas-link"), w("//nas/music/albums")],
+    ]);
+    const fakeRealpath = (async (p: string) => {
+      const r = realpaths.get(p);
+      if (r == null) throw new Error("unexpected realpath(" + p + ")");
+      return r;
+    }) as unknown as typeof realpath;
+    const resolve = (p: string) =>
+      getMountPointForPathImpl(
+        p,
+        optionsWithDefaults(),
+        () => {
+          throw new Error("no native call expected");
+        },
+        fakeRealpath,
+      );
+
+    it("resolves a path on a mapped drive to the drive letter", async () => {
+      expect(await resolve(w("Z:/2026/a.jpg"))).toBe(w("Z:/"));
+      expect(await resolve(w("Z:/"))).toBe(w("Z:/"));
+    });
+
+    it("resolves a bare UNC path to its share root", async () => {
+      expect(await resolve(w("//nas/photos/2026"))).toBe(w("//nas/photos/"));
+      // \\nas\photos is a string prefix of \\nas\photos2, but not its ancestor.
+      expect(await resolve(w("//nas/photos2/x"))).toBe(w("//nas/photos2/"));
+    });
+
+    it("resolves a link into another share to that share's root", async () => {
+      // Z:\music is a symlink out of \\nas\photos, so Z: is not its volume.
+      expect(await resolve(w("Z:/music"))).toBe(w("//nas/music/"));
+      expect(await resolve(w("C:/nas-link"))).toBe(w("//nas/music/"));
+    });
+  },
+);

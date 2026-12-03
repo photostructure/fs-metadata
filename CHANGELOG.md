@@ -19,6 +19,7 @@ Security in case of vulnerabilities.
 ### Changed
 
 - **Windows: volumes mounted at an empty NTFS folder are now listed and resolved.** A volume with no drive letter (Disk Management's "Mount in the following empty NTFS folder") was missing from `getVolumeMountPoints()`, so `getMountPointForPath()` threw "No mount point found" for paths inside it and `getVolumeMetadata()` on the folder threw "GetVolumeInformation failed". Folder mount points are now listed without a trailing backslash (`C:\Volumes\Photos`), `watchVolumeMountPoints()` reports their additions and removals, and their metadata reports the mounted volume's own `fstype`, `uuid`, and size. The system-volume check now compares the whole mount point rather than its drive letter, so a folder mount on `C:` is no longer classed as the system volume.
+- **Windows: paths that resolve to UNC form now resolve to their share or mapped drive.** Node's `realpath()` reports a path on a mapped drive as UNC (`Z:\a` → `\\nas\photos\a`), so these paths matched volumes by serial number alone: `\\localhost\c$\Windows` resolved to `C:\` with `remote: false`, a NAS share mapped to no drive letter threw "No mount point found", and a path on a drive mapped to `\\localhost\P$` resolved to `P:\`. `getMountPointForPath()` and `getVolumeMetadataForPath()` now return the input's drive letter when it maps to a share containing the path, and the `\\server\share\` root otherwise, with `remote: true`. A custom `mountPoints` option is not consulted for these paths.
 
 ## [2.6.2] - 2026-11-06
 

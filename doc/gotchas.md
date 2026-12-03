@@ -620,6 +620,15 @@ bind-mount path you need to resolve.
 (macOS is unaffected: it resolves mount points natively via `fstatfs()` and
 never scans a mount point list.)
 
+**Windows UNC paths skip device matching.** Node's `realpath()` returns a path
+on a mapped drive in UNC form (`Z:\a` → `\\nas\photos\a`), and a share's
+volume serial number either matches no local volume or, for
+`\\localhost\c$`, matches `C:\`, which is not an ancestor of the path. So when
+the resolved path is UNC, the result is the input's drive letter (`Z:\`) if
+`realpath()` of that drive's root contains the resolved path, and otherwise the
+share root (`\\nas\photos\`). A custom `mountPoints` array is not consulted for
+these paths.
+
 Volumes mounted at an empty NTFS folder (no drive letter) are listed by
 `getVolumeMountPoints()` without a trailing backslash, such as
 `C:\Volumes\Photos`, and resolve through device matching like drive letters.

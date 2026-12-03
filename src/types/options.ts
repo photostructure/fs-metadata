@@ -24,6 +24,9 @@ export interface Options {
    * this option when resolving a path that may itself be a file bind mount, or
    * include that exact target in a custom array.
    *
+   * Windows paths that resolve to UNC form (including paths on mapped drives)
+   * do not consult this array; see `getMountPointForPath()`.
+   *
    * On Linux and Windows, resolution prefers entries that are path ancestors
    * of the target. If this array contains no ancestor of the target path, a
    * same-device entry that is *not* an ancestor may be returned instead. That

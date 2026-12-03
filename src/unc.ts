@@ -1,7 +1,52 @@
 // src/unc.ts
 
+import type { realpath } from "node:fs/promises";
+import { resolve } from "node:path";
+import { isAncestorOrSelf } from "./path";
 import { isBlank, isString } from "./string";
 import { RemoteInfo } from "./types/remote_info";
+
+/**
+ * Windows: the mount point of `resolved` when realpath() returned it in UNC
+ * form, or undefined when it did not.
+ *
+ * Node's realpath() reports a path on a mapped drive in UNC form too (Z:\a →
+ * \\nas\photos\a), so a mapped drive and a bare UNC path both arrive here.
+ * Device matching cannot answer for either: the share's volume serial number
+ * matches no local volume, or, for \\localhost\c$, matches C:\, which is not an
+ * ancestor of the path.
+ *
+ * The answer is the input's drive letter when that drive maps to a share
+ * containing `resolved`, so a path on Z: resolves to the "Z:\" that
+ * getVolumeMountPoints() lists. Anything else, including a symlink that leaves
+ * the mapped share, resolves to the `\\server\share\` root. realpath() of the
+ * drive root touches only the drive that resolving `pathname` already went
+ * through.
+ *
+ * @param pathname the caller's path, before realpath()
+ * @param resolved realpath(pathname)
+ */
+export async function uncMountPoint(
+  pathname: string,
+  resolved: string,
+  resolvePath: typeof realpath,
+): Promise<string | undefined> {
+  const share = parseUNCPath(resolved);
+  if (share == null) return;
+  const target = resolve(resolved);
+
+  const drive = /^[a-z]:/i.exec(resolve(pathname))?.[0];
+  if (drive != null) {
+    const driveRoot = drive.toUpperCase() + "\\";
+    // resolve() turns "\\nas\photos" into the root "\\nas\photos\", so
+    // \\nas\photos2 does not count as inside it.
+    const mapped = resolve(await resolvePath(driveRoot));
+    if (isAncestorOrSelf(mapped, target)) {
+      return driveRoot;
+    }
+  }
+  return `\\\\${share.remoteHost}\\${share.remoteShare}\\`;
+}
 
 /**
  * Checks if a string is formatted as a valid UNC path.

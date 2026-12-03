@@ -260,6 +260,12 @@ export function getVolumeMetadataForPath(
  * {@link Options.mountPoints} for the implications when supplying a custom
  * mount point array.
  *
+ * On Windows, a path that resolves to UNC form — a bare `\\server\share\…`
+ * path, or a path on a mapped drive, which Node's realpath() reports as UNC —
+ * returns the mapped drive letter (`"Z:\\"`) when the input was on one and it
+ * maps to a share containing the path, and the share root
+ * (`"\\\\server\\share\\"`) otherwise.
+ *
  * Symlinks are resolved, and macOS APFS firmlinks (e.g. `/Users` →
  * `/System/Volumes/Data`) are handled correctly.
  *
