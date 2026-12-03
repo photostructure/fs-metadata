@@ -228,22 +228,18 @@ public:
         std::shared_future<bool> future;
       };
 
+      // The probe thread always fulfils its promise with set_value(), so
+      // get() returns the answer; a failure inside the thread would end the
+      // process rather than reach this future.
       auto recordReadyProbe = [](PendingProbe &probe) {
         auto &mp = *probe.mountPoint;
-        try {
-          const bool isAccessible = probe.future.get();
-          mp.status = isAccessible ? "healthy" : "inaccessible";
-          if (!isAccessible) {
-            mp.error = "Path is not accessible";
-          }
-          DEBUG_LOG("[GetVolumeMountPointsWorker] Access check %s: %s",
-                    isAccessible ? "succeeded" : "failed",
-                    mp.mountPoint.c_str());
-        } catch (const std::exception &e) {
-          mp.status = "error";
-          mp.error = std::string("Access check failed: ") + e.what();
-          DEBUG_LOG("[GetVolumeMountPointsWorker] Exception: %s", e.what());
+        const bool isAccessible = probe.future.get();
+        mp.status = isAccessible ? "healthy" : "inaccessible";
+        if (!isAccessible) {
+          mp.error = "Path is not accessible";
         }
+        DEBUG_LOG("[GetVolumeMountPointsWorker] Access check %s: %s",
+                  isAccessible ? "succeeded" : "failed", mp.mountPoint.c_str());
       };
 
       auto recordTimedOutProbe = [](MountPoint &mp) {
