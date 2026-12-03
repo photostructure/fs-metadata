@@ -147,7 +147,15 @@ meaningful only when `fstype` is present.
 neither touches the volume: `GetDriveTypeW` classifies a mapped drive from the
 drive letter's DosDevices symlink target without any network I/O (measured:
 1000 calls against unreachable targets totalled under a millisecond), and the
-system volume check compares drive letters against `CSIDL_WINDOWS`.
+system volume check compares mount point names against the root of
+`CSIDL_WINDOWS`.
+
+Listing folder mount points (`FindFirstVolumeW`, `FindNextVolumeW`,
+`GetVolumePathNamesForVolumeNameW`) is also outside the budget, and
+`getMountPointForPath()` reaches it on every local-path lookup. These calls
+query the mount manager rather than opening a volume, but that comes from the
+API's design: they have not been timed against a volume that stopped
+responding.
 
 Windows metadata is different: `getVolumeMetadata()` bounds its per-drive
 health check natively, but its later native calls —
@@ -178,7 +186,8 @@ afresh.
 unreachable volume tax an unrelated lookup:
 
 - **Linux** reads the mount table without per-volume I/O.
-- **Windows** enumerates drive roots for path resolution without
+- **Windows** enumerates drive roots and folder mount points for path
+  resolution without
   `GetDriveTypeW` and without the per-drive check — which is where both
   `FindFirstFileExW` and `GetVolumeInformationW` live — so a disconnected
   network drive costs nothing. Those entries carry only `mountPoint`; anything
@@ -610,6 +619,10 @@ bind-mount path you need to resolve.
 
 (macOS is unaffected: it resolves mount points natively via `fstatfs()` and
 never scans a mount point list.)
+
+Volumes mounted at an empty NTFS folder (no drive letter) are listed by
+`getVolumeMountPoints()` without a trailing backslash, such as
+`C:\Volumes\Photos`, and resolve through device matching like drive letters.
 
 ## Hidden Files Gotchas
 

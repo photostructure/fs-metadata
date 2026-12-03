@@ -11,9 +11,97 @@
 #include "windows_arch.h"
 #include <iostream>
 #include <sstream>
+#include <string_view>
 #include <vector>
 
 namespace FSMeta {
+
+namespace {
+
+// RAII for FindFirstVolumeW handles, which must be closed with
+// FindVolumeClose rather than CloseHandle or FindClose.
+class FindVolumeGuard {
+  HANDLE handle_;
+
+public:
+  explicit FindVolumeGuard(HANDLE h) : handle_(h) {}
+  ~FindVolumeGuard() {
+    if (handle_ != INVALID_HANDLE_VALUE) {
+      FindVolumeClose(handle_);
+    }
+  }
+  FindVolumeGuard(const FindVolumeGuard &) = delete;
+  FindVolumeGuard &operator=(const FindVolumeGuard &) = delete;
+  FindVolumeGuard(FindVolumeGuard &&) = delete;
+  FindVolumeGuard &operator=(FindVolumeGuard &&) = delete;
+};
+
+// "C:\" and the like, which GetLogicalDriveStringsW already lists.
+bool IsDriveRoot(std::wstring_view path) {
+  return path.size() == 3 && iswalpha(path[0]) != 0 && path[1] == L':' &&
+         path[2] == L'\\';
+}
+
+// Every path a local volume is mounted at that is not a drive root: a volume
+// mounted at an empty NTFS folder has no drive letter, so
+// GetLogicalDriveStringsW never names it. Each path ends with a backslash.
+//
+// Both calls query the mount manager rather than opening a volume. That is
+// from the API's design, not a measurement: neither has been timed against a
+// volume that has stopped responding.
+std::vector<std::wstring> FolderMountPoints() {
+  std::vector<std::wstring> result;
+  // Volume GUID paths are 49 characters plus the terminator.
+  WCHAR volumeName[MAX_PATH] = {0};
+  HANDLE find = FindFirstVolumeW(volumeName, MAX_PATH);
+  if (find == INVALID_HANDLE_VALUE) {
+    throw FSException("FindFirstVolume", GetLastError());
+  }
+  FindVolumeGuard guard(find);
+
+  std::vector<WCHAR> names(MAX_PATH + 1);
+  while (true) {
+    DWORD needed = 0;
+    while (!GetVolumePathNamesForVolumeNameW(
+        volumeName, names.data(), static_cast<DWORD>(names.size()), &needed)) {
+      const DWORD error = GetLastError();
+      if (error != ERROR_MORE_DATA) {
+        throw FSException("GetVolumePathNamesForVolumeName", error);
+      }
+      names.resize(needed);
+    }
+    // A list of null-terminated paths, ending with an empty one.
+    for (size_t i = 0; names.at(i) != L'\0';) {
+      const std::wstring name(&names.at(i));
+      if (!IsDriveRoot(name)) {
+        DEBUG_LOG("[GetVolumeMountPoints] %ls is mounted at %ls", volumeName,
+                  name.c_str());
+        result.push_back(name);
+      }
+      i += name.size() + 1;
+    }
+
+    if (!FindNextVolumeW(find, volumeName, MAX_PATH)) {
+      const DWORD error = GetLastError();
+      if (error != ERROR_NO_MORE_FILES) {
+        throw FSException("FindNextVolume", error);
+      }
+      break;
+    }
+  }
+  return result;
+}
+
+// Drive roots keep their backslash ("C:\"); other mount points drop it
+// ("C:\Volumes\Photos"), matching normalizePath() in src/path.ts.
+std::string MountPointName(const std::string &root) {
+  if (root.size() > 3 && root.back() == '\\') {
+    return root.substr(0, root.size() - 1);
+  }
+  return root;
+}
+
+} // namespace
 
 class GetVolumeMountPointsWorker : public SafeAsyncWorker {
 
@@ -94,6 +182,13 @@ public:
         paths.push_back(WideToUtf8(drive));
       }
 
+      // Folder mount points need no GetDriveTypeW filter: the mount manager
+      // lists only paths where a volume is mounted, and only local volumes
+      // can be mounted at a folder.
+      for (const std::wstring &folder : FolderMountPoints()) {
+        paths.push_back(WideToUtf8(folder.c_str()));
+      }
+
       // Check all drives in parallel. Every call that touches the volume —
       // the FindFirstFileExW probe and the GetVolumeInformationW query behind
       // fstype and isReadOnly — runs inside this timed, per-drive, coalesced
@@ -117,7 +212,7 @@ public:
         }
 
         MountPoint mp;
-        mp.mountPoint = paths[i];
+        mp.mountPoint = MountPointName(paths[i]);
 
         if (skipHealthProbes_) {
           // Path resolution reads only the mount point. status, fstype,
@@ -149,7 +244,8 @@ public:
             mp.isReadOnly = checks[i].volumeInfo.isReadOnly;
           }
 
-          // Compares drive letters against CSIDL_WINDOWS. Touches no volume.
+          // Compares the mount point with the root of CSIDL_WINDOWS. Touches no
+          // volume.
           mp.isSystemVolume = IsSystemVolume(widePath);
         }
         mountPoints_.push_back(std::move(mp));

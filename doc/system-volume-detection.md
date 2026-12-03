@@ -239,8 +239,10 @@ holds user data (`C:\Users`).
 
 `IsSystemVolume()` in `src/windows/system_volume.h` uses a single check:
 **`SHGetFolderPathW(CSIDL_WINDOWS)`** retrieves the Windows system folder
-path (e.g., `C:\Windows`), extracts the drive letter, and compares it against
-the volume being tested.
+path (e.g., `C:\Windows`), takes its drive root (`C:\`), and compares it
+against the whole mount point being tested, case-insensitively. A volume
+mounted at a folder such as `C:\Volumes\Photos` is therefore not the system
+volume merely because the folder is on `C:`.
 
 > **History**: earlier versions also checked `GetVolumeInformationW()` flags
 > `0x00100000` and `0x00200000` under the invented names

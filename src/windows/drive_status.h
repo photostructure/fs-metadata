@@ -138,7 +138,12 @@ private:
   // together (src/windows/volume_metadata.cpp).
   static DriveVolumeInfo ReadVolumeInformation(const std::string &path) {
     DriveVolumeInfo info;
-    const std::wstring widePath = SecurityUtils::SafeStringToWide(path);
+    // GetVolumeInformationW takes a root ending in a backslash; a folder
+    // mount point from normalizePath() has none.
+    std::wstring widePath = SecurityUtils::SafeStringToWide(path);
+    if (!widePath.empty() && widePath.back() != L'\\') {
+      widePath += L'\\';
+    }
 
     DWORD fsFlags = 0;
     WCHAR fsName[MAX_PATH + 1] = {0};

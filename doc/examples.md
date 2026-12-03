@@ -85,8 +85,8 @@ The watcher observes state at the requested interval. A complete mount and
 unmount between two polls may not be seen. Polls do not query volume capacity
 or report accessibility health. On Linux, each newly observed local path gets
 one directory probe so file bind-mount targets remain omitted; remote paths are
-never probed. On Windows, the watcher sees logical drive roots, not
-directory-mounted volume paths, and rejects a custom `systemFsTypes` filter
+never probed. On Windows, the watcher sees logical drive roots and volumes
+mounted at an empty NTFS folder, and rejects a custom `systemFsTypes` filter
 because shallow drive enumeration does not fetch filesystem types. Windows
 snapshot and change records contain only `mountPoint` and the TypeScript-derived
 `isSystemVolume`; fields that require touching the drive, including `fstype` and

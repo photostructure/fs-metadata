@@ -23,6 +23,22 @@ if (size > 0) {
 }
 ```
 
+### FindFirstVolumeW / FindNextVolumeW / GetVolumePathNamesForVolumeNameW
+
+- **Docs**: https://learn.microsoft.com/en-us/windows/win32/api/fileapi/nf-fileapi-findfirstvolumew,
+  https://learn.microsoft.com/en-us/windows/win32/api/fileapi/nf-fileapi-getvolumepathnamesforvolumenamew
+- **Purpose**: Lists every local volume and the paths it is mounted at. A
+  volume mounted at an empty NTFS folder has no drive letter, so
+  `GetLogicalDriveStringsW` never names it; `src/windows/volume_mount_points.cpp`
+  adds those folder paths from here.
+- **Handles**: close a `FindFirstVolumeW` handle with `FindVolumeClose`, not
+  `CloseHandle` or `FindClose`.
+- **Buffers**: `GetVolumePathNamesForVolumeNameW` fails with `ERROR_MORE_DATA`
+  and reports the needed length when the buffer is short; resize and retry.
+  Each returned path ends with a backslash, and the list ends with an extra
+  null.
+- Mapped network drives are not volumes and never appear here.
+
 ### GetDriveTypeW / GetDriveTypeA
 
 - **Docs**: https://docs.microsoft.com/en-us/windows/win32/api/fileapi/nf-fileapi-getdrivetypew

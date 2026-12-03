@@ -178,6 +178,12 @@ private:
       // Convert the UTF-8 mount point to wide chars once; the W APIs are
       // used throughout (see the WNetConnection comment).
       std::wstring widePath = SecurityUtils::SafeStringToWide(mountPoint);
+      // GetVolumeInformationW and GetDriveTypeW take a root ending in a
+      // backslash. normalizePath() keeps it on "C:\" and "\\server\share\",
+      // but drops it from a folder mount point such as "C:\Volumes\Photos".
+      if (!widePath.empty() && widePath.back() != L'\\') {
+        widePath += L'\\';
+      }
 
       VolumeInfo volInfo(widePath);
       if (volInfo.isValid()) {

@@ -14,7 +14,11 @@ Fixed for any bug fixes.
 Security in case of vulnerabilities.
 -->
 
-## [Unreleased]
+## [Unreleased (minor)]
+
+### Changed
+
+- **Windows: volumes mounted at an empty NTFS folder are now listed and resolved.** A volume with no drive letter (Disk Management's "Mount in the following empty NTFS folder") was missing from `getVolumeMountPoints()`, so `getMountPointForPath()` threw "No mount point found" for paths inside it and `getVolumeMetadata()` on the folder threw "GetVolumeInformation failed". Folder mount points are now listed without a trailing backslash (`C:\Volumes\Photos`), `watchVolumeMountPoints()` reports their additions and removals, and their metadata reports the mounted volume's own `fstype`, `uuid`, and size. The system-volume check now compares the whole mount point rather than its drive letter, so a folder mount on `C:` is no longer classed as the system volume.
 
 ## [2.6.2] - 2026-11-06
 

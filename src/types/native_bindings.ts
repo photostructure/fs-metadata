@@ -43,7 +43,8 @@ export interface NativeBindings {
     options?: Pick<Options, "timeoutMs"> & {
       /**
        * Skip per-volume health/accessibility probing. Windows honors this by
-       * reading only the logical drive strings and omitting `GetDriveTypeW`,
+       * reading only the logical drive strings and the mount manager's folder
+       * mount points, and omitting `GetDriveTypeW`,
        * the drive status check, and `GetVolumeInformationW`, so a disconnected
        * network drive cannot stall enumeration. The returned entries carry
        * only `mountPoint`. macOS still classifies the `MNT_NOWAIT` mount table

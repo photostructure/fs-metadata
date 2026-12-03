@@ -147,8 +147,8 @@ export function getVolumeMountPoints(
  * newly observed local path (including the initial set) gets one directory
  * probe to preserve the public directory-only mount-point behavior; remote
  * paths are never probed, and raw timed-out probes must settle before another
- * poll starts. On Windows, observation follows the current logical-drive-root
- * enumeration and does not include directory-mounted volume paths. Because
+ * poll starts. On Windows, observation follows the shallow enumeration of
+ * logical drive roots and of volumes mounted at an empty NTFS folder. Because
  * that shallow Windows enumeration does not query filesystem types, passing a
  * custom `systemFsTypes` filter throws. Windows snapshots contain only
  * `mountPoint` and the TypeScript-derived `isSystemVolume`; fields that require
