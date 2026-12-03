@@ -47,6 +47,17 @@ describe("Volume Metadata", () => {
 
     expect(typeof metadata.isReadOnly).toBe("boolean");
   });
+
+  (isMacOS ? it : it.skip)(
+    "reports a mount without a disk device as healthy, as getVolumeMountPoints() does",
+    async () => {
+      // devfs (mounted from "devfs", not /dev/disk…) has no DiskArbitration
+      // record, like autofs maps and FSKit mounts such as Xcode's devicefs.
+      const metadata = await getVolumeMetadata("/dev");
+      expect(metadata).toMatchObject({ fstype: "devfs", mountFrom: "devfs" });
+      expect(metadata.status).toBe(VolumeHealthStatuses.healthy);
+    },
+  );
 });
 describe("Volume Metadata errors", () => {
   it("handles non-existant mount points (from native)", async () => {

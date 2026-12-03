@@ -230,6 +230,16 @@ private:
       return;
     }
 
+    // DiskArbitration knows only disk devices. A volume mounted from anything
+    // else (devfs, an autofs map such as "map auto_home", an FSKit mount such
+    // as Xcode's devicefs) has no DA record, so statfs has already supplied
+    // all there is, and ClassifyMacVolume would add nothing to the flag-only
+    // classification above.
+    if (metadata.mountFrom.rfind("/dev/", 0) != 0) {
+      metadata.status = "healthy";
+      return;
+    }
+
     // THREAD SAFETY NOTE:
     // Apple's DiskArbitration Programming Guide recommends scheduling DASession
     // on a run loop or dispatch queue before using it. We use a dedicated
