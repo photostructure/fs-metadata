@@ -152,7 +152,8 @@
             "sources": [
               "src/windows/volume_mount_points.cpp",
               "src/windows/volume_metadata.cpp",
-              "src/windows/hidden.cpp"
+              "src/windows/hidden.cpp",
+              "src/windows/owner_only.cpp"
             ],
             "libraries": [
               "-lMpr.lib",

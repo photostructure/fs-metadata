@@ -36,6 +36,29 @@ export interface NativeBindings {
   setHidden(path: string, hidden: boolean): Promise<void>;
 
   /**
+   * Windows only. Creates a new, empty file whose owner is the process
+   * token's user and whose protected DACL grants only that user Full Control.
+   * `path` is fully qualified and `parent` is its directory. Resolves with
+   * whether the ACL read back matched. See `createOwnerOnlyFile()` in
+   * index.ts.
+   */
+  createOwnerOnlyFile(path: string, parent: string): Promise<boolean>;
+
+  /**
+   * Windows only. Creates a new directory with the owner-only ACL, inherited
+   * by entries created inside it. Arguments and result as for
+   * `createOwnerOnlyFile`.
+   */
+  createOwnerOnlyDirectory(path: string, parent: string): Promise<boolean>;
+
+  /**
+   * Windows only. Replaces the owner and DACL of an existing file or
+   * directory (fully qualified `path`) with the owner-only ACL. Resolves with
+   * whether the ACL read back matched. See `setOwnerOnly()` in index.ts.
+   */
+  setOwnerOnly(path: string): Promise<boolean>;
+
+  /**
    * This is only available on macOS and Windows--Linux directly reads from the
    * proc mounts table.
    */

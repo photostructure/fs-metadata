@@ -16,6 +16,10 @@ Security in case of vulnerabilities.
 
 ## [Unreleased (minor)]
 
+### Added
+
+- **`createOwnerOnlyFile()`, `createOwnerOnlyDirectory()`, and `setOwnerOnly()` give a Windows file or directory an owner-only ACL without starting PowerShell.** The owner is the process token's user, also when elevated, and the protected DACL holds one entry: that user, Full Control. The two create functions apply the ACL in the same `CreateFileW`/`CreateDirectoryW` call that makes the entry, so no other user can open it before it is restricted. `setOwnerOnly()` refuses reparse points and also replaces the entries a directory's existing children inherited. Every call reads the ACL back and fails with `ERR_OWNER_ONLY_VERIFY` unless it is exactly owner-only. exFAT accepts ACL calls without an error and keeps no ACL, so these functions check the volume's `FILE_PERSISTENT_ACLS` flag first and reject with `ENOTSUP` before changing anything. Errors carry `code`, `syscall`, and `path`, plus `errno` on system errors. Paths must be fully qualified; `\\?\` and UNC paths work. On macOS and Linux all three reject with `ENOSYS`.
+
 ### Changed
 
 - **Windows: volumes mounted at an empty NTFS folder are now listed and resolved.** A volume with no drive letter (Disk Management's "Mount in the following empty NTFS folder") was missing from `getVolumeMountPoints()`, so `getMountPointForPath()` threw "No mount point found" for paths inside it and `getVolumeMetadata()` on the folder threw "GetVolumeInformation failed". Folder mount points are now listed without a trailing backslash (`C:\Volumes\Photos`), `watchVolumeMountPoints()` reports their additions and removals, and their metadata reports the mounted volume's own `fstype`, `uuid`, and size. The system-volume check now compares the whole mount point rather than its drive letter, so a folder mount on `C:` is no longer classed as the system volume.

@@ -34,6 +34,11 @@ import {
   SystemPathPatternsDefault,
 } from "./options";
 import {
+  createOwnerOnlyDirectoryImpl,
+  createOwnerOnlyFileImpl,
+  setOwnerOnlyImpl,
+} from "./owner_only";
+import {
   type PollingSubscription,
   type PollingWatcherOptions,
   PollIntervalMsDefault,
@@ -371,6 +376,80 @@ export function setHidden(
   method: HideMethod = "auto",
 ): Promise<SetHiddenResult> {
   return setHiddenImpl(pathname, hidden, method, nativeFn);
+}
+
+/**
+ * Windows only: create a new, empty file that only the current user can open,
+ * from the moment it exists.
+ *
+ * The file's owner is the process token's user (also when elevated, where
+ * Windows would otherwise make the Administrators group the owner), and its
+ * protected DACL holds exactly one entry: that user, Full Control. Write to
+ * the file afterwards by path; the ACL stays.
+ *
+ * `path` must be fully qualified: a drive letter and separator (`C:\`), a UNC
+ * path (`\\server\share\`), or a `\\?\` long path. A path that depends on the
+ * working directory or its drive (`x`, `C:x`, `\x`), one whose last component
+ * is only spaces or dots (Windows strips those, which would name the parent),
+ * or one containing NUL rejects with a `TypeError`. `..`, `/`, and trailing
+ * separators are normalized, also in a `\\?\` path, and a rejection's `path`
+ * is the normalized path. The parent directory must exist.
+ *
+ * Rejections are `Error`s with `code`, `syscall`, and `path`, plus `errno` on
+ * system errors:
+ * - `ENOTSUP`: the volume keeps no ACLs (FAT32, exFAT, some network shares).
+ *   Checked before the file is created, so nothing is left behind.
+ * - `EEXIST`: a file or a file symlink (dangling or not) already exists at
+ *   `path`. A directory, directory symlink, or junction there rejects with
+ *   `EPERM` (Windows reports access denied). No link is followed.
+ * - `ENOENT`: the parent directory is missing.
+ * - `ERR_OWNER_ONLY_VERIFY`: the ACL read back is not exactly owner-only. The
+ *   entry that was created stays.
+ * - `ENOSYS`: called on macOS or Linux.
+ *
+ * @param path The file to create
+ */
+export function createOwnerOnlyFile(path: string): Promise<void> {
+  return createOwnerOnlyFileImpl(path, nativeFn);
+}
+
+/**
+ * Windows only: create a new directory that only the current user can open,
+ * from the moment it exists. Files and directories later created inside it
+ * inherit the same single entry.
+ *
+ * Owner, DACL, path forms, and error codes are as for
+ * {@link createOwnerOnlyFile}. Only the last path component is created.
+ *
+ * @param path The directory to create
+ */
+export function createOwnerOnlyDirectory(path: string): Promise<void> {
+  return createOwnerOnlyDirectoryImpl(path, nativeFn);
+}
+
+/**
+ * Windows only: make an existing file or directory accessible only to the
+ * current user, then read its ACL back to verify it.
+ *
+ * Sets the owner to the process token's user and replaces the DACL with a
+ * protected one holding exactly one entry: that user, Full Control (inherited
+ * by new and existing children of a directory, which lose the entries they
+ * inherited before).
+ *
+ * Path forms are as for {@link createOwnerOnlyFile}.
+ *
+ * Rejections are `Error`s with `code`, `syscall`, and `path`, plus `errno` on
+ * system errors:
+ * - `ENOTSUP`: the volume keeps no ACLs. Nothing was changed.
+ * - `ELOOP`: `path` is a symbolic link, junction, or other reparse point.
+ * - `ENOENT`: `path` does not exist.
+ * - `ERR_OWNER_ONLY_VERIFY`: the ACL read back is not exactly owner-only.
+ * - `ENOSYS`: called on macOS or Linux.
+ *
+ * @param path The existing file or directory to restrict
+ */
+export function setOwnerOnly(path: string): Promise<void> {
+  return setOwnerOnlyImpl(path, nativeFn);
 }
 
 export {

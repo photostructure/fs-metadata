@@ -17,6 +17,9 @@ describe("path-resolution timeout boundary", () => {
         setDebugPrefix: unexpectedNativeCall,
         isHidden: unexpectedNativeCall,
         setHidden: unexpectedNativeCall,
+        createOwnerOnlyFile: unexpectedNativeCall,
+        createOwnerOnlyDirectory: unexpectedNativeCall,
+        setOwnerOnly: unexpectedNativeCall,
         getVolumeMountPoints: unexpectedNativeCall,
         getVolumeMetadata: unexpectedNativeCall,
       };
