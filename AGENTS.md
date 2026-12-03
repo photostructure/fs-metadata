@@ -82,6 +82,15 @@ Memory tests now use a standalone TypeScript runner (`src/test-utils/memory-test
 
 **Note**: These tests pass locally but fail in CI. The native module loads correctly, but Jest's worker process management has fundamental incompatibilities with these specific tests on GitHub Actions Windows runners.
 
+**Test files that run alone (all platforms)**:
+
+`isolatedTests` in `jest.config.cjs` lists test files that change or measure machine-wide state,
+such as `subst` drive letters or heap growth, so they fail when other test files run at the same
+time. Without `TEST_ISOLATED=1`, Jest skips them (`testPathIgnorePatterns`); with it, Jest runs
+only them, with one worker and coverage off. `npm run test:cjs` and `npm run test:esm` each run
+both halves. `npm test -- <file>` finds every file, listed or not. Add a file to the list, with a
+comment saying what it changes or measures, when it fails only under parallel load.
+
 ### Build Architecture Issue
 
 **Problem**: "No Target Architecture" error from Windows SDK headers when building with node-gyp/prebuildify.

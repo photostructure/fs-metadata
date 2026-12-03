@@ -10,6 +10,21 @@ const isESM =
   process.env.TEST_ESM === "1" ||
   process.env.NODE_OPTIONS?.includes("--experimental-vm-modules");
 
+// Test files that change or measure machine-wide state, so they fail when
+// other test files run at the same time. `npm run test:cjs` and `test:esm` run
+// every other file first, then these alone with one worker (TEST_ISOLATED=1).
+const isolatedTests = [
+  // Creates and removes `subst` drive letters, which every process sees.
+  "src/windows-drive-status.test.ts",
+  // Asserts heap growth per call, which rises when other workers add load.
+  "src/windows-memory-check.test.ts",
+  // Asserts that concurrent getVolumeMountPoints() calls list identical mount
+  // points; a `subst` drive created by another test file adds an entry.
+  "src/windows-resource-security.test.ts",
+];
+
+const isIsolatedRun = process.env.TEST_ISOLATED === "1";
+
 const nodeVersion = parseInt(process.version.slice(1).split(".")[0], 10);
 
 const isNode24ESM = nodeVersion >= 24 && isESM;
@@ -18,6 +33,10 @@ const isWindowsCI = platform === "win32" && process.env.CI;
 // Determine maxWorkers based on environment
 let maxWorkers = undefined; // undefined means Jest uses default (number of cores - 1)
 let workerIdleMemoryLimit = undefined; // undefined means Jest uses default
+
+if (isIsolatedRun) {
+  maxWorkers = 1;
+}
 
 if (isWindowsCI) {
   console.log("[Jest Config] Windows CI detected, applying workarounds:");
@@ -33,11 +52,19 @@ if (isWindowsCI) {
 
 /** @type {import('ts-jest').JestConfigWithTsJest} */
 const config = {
-  displayName: `@photostructure/fs-metadata (${isESM ? "ESM" : "CJS"})`,
+  displayName: `@photostructure/fs-metadata (${isESM ? "ESM" : "CJS"}${isIsolatedRun ? ", isolated" : ""})`,
   testEnvironment: "jest-environment-node",
   ...(maxWorkers != null ? { maxWorkers } : {}),
   ...(workerIdleMemoryLimit != null ? { workerIdleMemoryLimit } : {}),
   roots: ["<rootDir>/src"],
+  ...(isIsolatedRun
+    ? { testMatch: isolatedTests.map((ea) => `<rootDir>/${ea}`) }
+    : {
+        testPathIgnorePatterns: [
+          "/node_modules/",
+          ...isolatedTests.map((ea) => `/${ea.replaceAll(".", "\\.")}$`),
+        ],
+      }),
   coverageProvider: "v8",
   moduleFileExtensions: ["ts", "tsx", "js", "jsx", "json", "node"],
   verbose: true,
@@ -48,7 +75,8 @@ const config = {
     "<rootDir>/src/test-utils/jest-matchers.ts",
     "<rootDir>/src/test-utils/jest-setup.ts",
   ],
-  collectCoverage: !argv.includes("--no-coverage"),
+  // The isolated files alone can't meet the global coverageThreshold.
+  collectCoverage: !isIsolatedRun && !argv.includes("--no-coverage"),
   coverageDirectory: "coverage",
   coverageReporters: ["text", "lcov", "html"],
   collectCoverageFrom: [
