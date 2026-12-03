@@ -7,6 +7,7 @@ import { join } from "node:path";
 import type { Duplex, Readable } from "node:stream";
 import { _dirname } from "./dirname";
 import { isMacOS } from "./platform";
+import { VolumeHealthStatuses } from "./volume_health_status";
 
 const root = join(_dirname(), "..");
 const requireTool = createRequire(join(root, "package.json"));
@@ -169,6 +170,37 @@ const requireTool = createRequire(join(root, "package.json"));
   it("keeps libuv available and bounds admission behind a blocked DA call", async () => {
     expect(await run("pool")).toContain("POOL_AVAILABLE");
   }, 15000);
+  it("reports a volume whose DiskArbitration lookup fails with a documented status", () => {
+    // statfs still reads the volume, so it is accessible but missing its
+    // uuid, label, and role.
+    const child = spawnSync(
+      process.execPath,
+      [
+        "-e",
+        "require(process.argv[1]).getVolumeMetadata({ mountPoint: '/' })" +
+          ".then((m) => console.log(JSON.stringify(m)))",
+        addonPath,
+      ],
+      {
+        encoding: "utf8",
+        env: {
+          ...process.env,
+          DYLD_INSERT_LIBRARIES: injectedLibraries.join(":"),
+          FSMETA_TEST_FAIL: "da",
+        },
+      },
+    );
+    expect({ status: child.status, stderr: child.stderr }).toEqual({
+      status: 0,
+      stderr: "",
+    });
+    const metadata = JSON.parse(child.stdout) as Record<string, unknown>;
+    expect(VolumeHealthStatuses.values).toContain(metadata["status"]);
+    expect(metadata["status"]).toBe("partial");
+    expect(typeof metadata["size"]).toBe("number");
+    expect(metadata["uuid"]).toBeNull();
+  });
+
   it("tears down a Worker and tolerates native completion afterward", async () => {
     expect(await run("terminate")).toContain("RECOVERED");
   }, 15000);

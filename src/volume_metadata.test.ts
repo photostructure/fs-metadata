@@ -209,9 +209,15 @@ describe("getAllVolumeMetadata()", () => {
       if (skipExpected) {
         expect(ea).toHaveProperty("error");
       } else {
-        expect(ea).toEqual(
-          expect.objectContaining(byMountPoint.get(ea.mountPoint)),
-        );
+        const mountPoint = byMountPoint.get(ea.mountPoint)!;
+        expect(ea).toEqual(expect.objectContaining(omit(mountPoint, "status")));
+        // The mount point's access probe reported it healthy (the others were
+        // skipped above). Metadata may also report it partial, when macOS
+        // DiskArbitration cannot read its uuid, label, or role.
+        expect([
+          VolumeHealthStatuses.healthy,
+          VolumeHealthStatuses.partial,
+        ]).toContain(ea.status);
         assertMetadata(ea);
       }
     }

@@ -18,6 +18,7 @@ Security in case of vulnerabilities.
 
 ### Changed
 
+- **`partial` is now a documented `VolumeHealthStatuses` value.** On macOS, `getVolumeMetadata()` and `getAllVolumeMetadata()` report `status: "partial"` for a volume that is accessible but whose DiskArbitration lookup failed, so its `uuid`, `label`, or `volumeRole` may be missing while `size`, `used`, and `available` are still read. The value was already returned but was not in `VolumeHealthStatuses`. When DiskArbitration classification throws, macOS now reports `partial` instead of `error`.
 - **macOS: volumes not mounted from a disk device now report `status: "healthy"`.** `getVolumeMetadata()` and `getAllVolumeMetadata()` reported `status: "partial"` for every volume whose `mountFrom` is not a `/dev/disk…` device, such as `devfs` at `/dev`, autofs maps (`map auto_home`), and FSKit mounts like Xcode's CoreDevice `devicefs`, while `getVolumeMountPoints()` reported the same volumes `healthy`. DiskArbitration has no record of such a volume, so there is nothing more to read; their `uuid` and `label` stay `null`.
 
 ## [2.7.0] - 2026-12-03

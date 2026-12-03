@@ -202,7 +202,10 @@ private:
     // Preliminary flag-only check; upgraded by ClassifyMacVolume
     auto flagResult = ClassifyMacVolumeByFlags(fs.f_flags);
     metadata.isSystemVolume = flagResult.isSystemVolume;
-    metadata.status = "ready";
+    // statfs has read the volume, so it is accessible. A DiskArbitration
+    // failure below lowers this to "partial": the uuid, label, or role it
+    // would have supplied are missing.
+    metadata.status = "healthy";
 
     DEBUG_LOG("[GetVolumeMetadataWorker] Volume info - size: %.0f, available: "
               "%.0f, used: %.0f",
@@ -226,7 +229,6 @@ private:
     if (metadata.fstype == "smbfs" || metadata.fstype == "nfs" ||
         metadata.fstype == "afpfs" || metadata.fstype == "webdav") {
       metadata.remote = true;
-      metadata.status = "healthy";
       return;
     }
 
@@ -236,7 +238,6 @@ private:
     // all there is, and ClassifyMacVolume would add nothing to the flag-only
     // classification above.
     if (metadata.mountFrom.rfind("/dev/", 0) != 0) {
-      metadata.status = "healthy";
       return;
     }
 
@@ -311,13 +312,9 @@ private:
       // Process description immediately
       ProcessDiskDescription(description.get());
 
-      if (metadata.status != "partial") {
-        metadata.status = "healthy";
-      }
-
     } catch (const std::exception &e) {
       DEBUG_LOG("[GetVolumeMetadataWorker] Exception: %s", e.what());
-      metadata.status = "error";
+      metadata.status = "partial";
       metadata.error = e.what();
     }
 

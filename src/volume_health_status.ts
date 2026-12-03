@@ -16,6 +16,9 @@ import { stringEnum, StringEnumKeys } from "./string_enum";
  * - `inaccessible`: Volume exists but can't be accessed (permissions/locks)
  * - `disconnected`: Network volume that's offline
  * - `unknown`: Status can't be determined
+ * - `partial`: Volume is accessible, but some metadata could not be read, such
+ *   as a macOS volume's `uuid`, `label`, or `volumeRole` when DiskArbitration
+ *   fails. Size and free space are still reported.
  */
 export const VolumeHealthStatuses = stringEnum(
   "healthy",
@@ -23,6 +26,7 @@ export const VolumeHealthStatuses = stringEnum(
   "inaccessible",
   "disconnected",
   "unknown",
+  "partial",
 );
 
 export type VolumeHealthStatus = StringEnumKeys<typeof VolumeHealthStatuses>;

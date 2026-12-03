@@ -1,5 +1,6 @@
-// Test-only dylib: stop one real native call until the parent releases fd 4.
-// fd 3 reports readiness. Never linked into the published addon.
+// Test-only dylib: stop one real native call until the parent releases fd 4
+// (FSMETA_TEST_BLOCK; fd 3 reports readiness), or make DASessionCreate fail
+// (FSMETA_TEST_FAIL=da). Never linked into the published addon.
 #ifdef __APPLE__
 
 #include <DiskArbitration/DiskArbitration.h>
@@ -42,6 +43,10 @@ void BlockOnce(const char *operation) {
 // The interposed Create function transfers its retained result to the caller.
 DASessionRef TestSession(CFAllocatorRef allocator) CF_RETURNS_RETAINED;
 DASessionRef TestSession(CFAllocatorRef allocator) {
+  const char *fail = std::getenv("FSMETA_TEST_FAIL");
+  if (fail && std::strcmp(fail, "da") == 0) {
+    return nullptr;
+  }
   BlockOnce("da");
   return DASessionCreate(allocator);
 }
