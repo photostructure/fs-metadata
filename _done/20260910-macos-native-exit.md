@@ -187,7 +187,8 @@ npm run test:cjs -- --no-coverage --runInBand src/darwin-native-exit.test.ts -t 
 That run passed one test (11 skipped), seed `1861897320`, in 1.763 seconds.
 There were no findings to accept or veto and no review-driven code edits.
 The earlier sanitizer observation remains unresolved as documented above.
-Temporary review files were removed. The implementation remains uncommitted.
+Temporary review files were removed. The implementation later landed as `c9903ed`
+and shipped in v2.6.0.
 
 ### Packaging review R817-A
 
