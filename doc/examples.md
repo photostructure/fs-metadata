@@ -15,7 +15,7 @@ const mountPoints = await getVolumeMountPoints();
 // [
 //   { mountPoint: 'C:\\', status: 'healthy' },
 //   { mountPoint: 'D:\\', status: 'healthy' },
-//   { mountPoint: 'E:\\', status: 'unavailable' }
+//   { mountPoint: 'E:\\', status: 'inaccessible' }
 // ]
 
 // Example output on Linux:
