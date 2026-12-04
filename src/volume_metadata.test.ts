@@ -152,7 +152,7 @@ describe("concurrent", () => {
           omit(expected, ...dynamicFields),
         );
         // Verify status is one of the valid values
-        expect(["healthy", "partial", "unavailable"]).toContain(ea.status);
+        expect(VolumeHealthStatuses.values).toContain(ea.status);
         // Verify optional fields are consistent types when they exist
         if (ea.label !== undefined) expect(typeof ea.label).toBe("string");
         if (ea.uri !== undefined) expect(typeof ea.uri).toBe("string");
